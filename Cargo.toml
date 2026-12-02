@@ -1,6 +1,6 @@
 [package]
 name = "multi-demangle"
-version = "2.1.1"
+version = "2.1.2"
 license = "MIT"
 authors = [
     "Team AppThreat <cloud@appthreat.com>"

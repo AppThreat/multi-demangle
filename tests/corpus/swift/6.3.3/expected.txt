@@ -265,8 +265,8 @@ outlined destroy of Swift.ContiguousArray<A1>
 protocol conformance descriptor for Swift.ContiguousArray<A> : Swift.Sequence in Swift
 Swift.IndexingIterator.next() -> Swift.Optional<A.Element>
 nominal type descriptor for Swift.IndexingIterator
-_$ss16IndexingIteratorVySnySiGGMd
-_$ss16IndexingIteratorVySnySiGGMR
+demangling cache variable for type metadata for Swift.IndexingIterator<Swift.Range<Swift.Int>>
+mangled name ref for type metadata for Swift.IndexingIterator<Swift.Range<Swift.Int>>
 Swift._assertionFailure(_: Swift.StaticString, _: Swift.StaticString, file: Swift.StaticString, line: Swift.UInt, flags: Swift.UInt32) -> Swift.Never
 Swift._fatalErrorMessage(_: Swift.StaticString, _: Swift.StaticString, file: Swift.StaticString, line: Swift.UInt, flags: Swift.UInt32) -> Swift.Never
 dispatch thunk of static Swift.AdditiveArithmetic.+ infix(A, A) -> A
@@ -301,12 +301,12 @@ Swift.Hasher.combine<A where A: Swift.Hashable>(A) -> ()
 static Swift.Array._allocateUninitialized(Swift.Int) -> (Swift.Array<A>, Swift.UnsafeMutablePointer<A>)
 Swift.Array.append(__owned A) -> ()
 Swift.Array.init<A where A == A1.Element, A1: Swift.Sequence>(A1) -> Swift.Array<A>
-_$sSaySiGMd
-_$sSaySiGMR
+demangling cache variable for type metadata for Swift.Array<Swift.Int>
+mangled name ref for type metadata for Swift.Array<Swift.Int>
 lazy protocol witness table accessor for type Swift.Array<Swift.Int> and conformance Swift.Array<A> : Swift.Collection in Swift
 lazy protocol witness table cache variable for type Swift.Array<Swift.Int> and conformance Swift.Array<A> : Swift.Collection in Swift
-_$sSaySSGMd
-_$sSaySSGMR
+demangling cache variable for type metadata for Swift.Array<Swift.String>
+mangled name ref for type metadata for Swift.Array<Swift.String>
 lazy protocol witness table accessor for type Swift.Array<Swift.String> and conformance Swift.Array<A> : Swift.BidirectionalCollection in Swift
 lazy protocol witness table cache variable for type Swift.Array<Swift.String> and conformance Swift.Array<A> : Swift.BidirectionalCollection in Swift
 lazy protocol witness table accessor for type Swift.Array<Swift.String> and conformance Swift.Array<A> : Swift.Sequence in Swift
@@ -319,25 +319,25 @@ dispatch thunk of Swift.Actor.unownedExecutor.getter : Swift.UnownedSerialExecut
 method descriptor for Swift.Actor.unownedExecutor.getter : Swift.UnownedSerialExecutor
 protocol descriptor for Swift.Actor
 Swift.CheckedContinuation.resume(returning: __owned A) -> ()
-_$sScCySis5NeverOGMd
-_$sScCySis5NeverOGMR
+demangling cache variable for type metadata for Swift.CheckedContinuation<Swift.Int, Swift.Never>
+mangled name ref for type metadata for Swift.CheckedContinuation<Swift.Int, Swift.Never>
 Swift.UnownedSerialExecutor.init(Builtin.Executor) -> Swift.UnownedSerialExecutor
 Swift.TaskGroup.makeAsyncIterator() -> Swift.TaskGroup<A>.Iterator
 Swift.TaskGroup.addTask(priority: Swift.Optional<Swift.TaskPriority>, operation: __owned @isolated(any) () async -> A) -> ()
 Swift.TaskGroup.Iterator.next(isolation: isolated Swift.Optional<Swift.Actor>) async -> Swift.Optional<A>
 async function pointer to Swift.TaskGroup.Iterator.next(isolation: isolated Swift.Optional<Swift.Actor>) async -> Swift.Optional<A>
 nominal type descriptor for Swift.TaskGroup.Iterator
-_$sScG8IteratorVySS_GMd
-_$sScG8IteratorVySS_GMR
-_$sScGySSGMd
-_$sScGySSGMR
+demangling cache variable for type metadata for Swift.TaskGroup<Swift.String>.Iterator
+mangled name ref for type metadata for Swift.TaskGroup<Swift.String>.Iterator
+demangling cache variable for type metadata for Swift.TaskGroup<Swift.String>
+mangled name ref for type metadata for Swift.TaskGroup<Swift.String>
 static Swift.MainActor.shared.getter : Swift.MainActor
 type metadata accessor for Swift.MainActor
 protocol witness table for Swift.MainActor : Swift.Actor in Swift
 Swift.TaskPriority.rawValue.getter : Swift.UInt8
 type metadata accessor for Swift.TaskPriority
-_$sScPSgMd
-_$sScPSgMR
+demangling cache variable for type metadata for Swift.Optional<Swift.TaskPriority>
+mangled name ref for type metadata for Swift.Optional<Swift.TaskPriority>
 outlined init with copy of Swift.Optional<Swift.TaskPriority>
 outlined destroy of Swift.Optional<Swift.TaskPriority>
 static (extension in Swift):Swift.Task< where A == Swift.Never, B == Swift.Never>.sleep(nanoseconds: Swift.UInt64) async throws -> ()
@@ -347,14 +347,14 @@ Swift.Dictionary.keys.getter : Swift.Dictionary<A, B>.Keys
 Swift.Dictionary.Keys.makeIterator() -> Swift.Dictionary<A, B>.Keys.Iterator
 Swift.Dictionary.Keys.Iterator.next() -> Swift.Optional<A>
 nominal type descriptor for Swift.Dictionary.Keys.Iterator
-_$sSD4KeysV8IteratorVySSSi__GMd
-_$sSD4KeysV8IteratorVySSSi__GMR
+demangling cache variable for type metadata for Swift.Dictionary<Swift.String, Swift.Int>.Keys.Iterator
+mangled name ref for type metadata for Swift.Dictionary<Swift.String, Swift.Int>.Keys.Iterator
 outlined destroy of Swift.Dictionary<Swift.String, Swift.Int>.Keys.Iterator
 Swift.Dictionary.count.getter : Swift.Int
 outlined consume of Swift.Dictionary<Swift.String, Swift.Int>.Iterator._Variant
 Swift.Dictionary.subscript.setter : (A) -> Swift.Optional<B>
-_$sSDySSSiGMd
-_$sSDySSSiGMR
+demangling cache variable for type metadata for Swift.Dictionary<Swift.String, Swift.Int>
+mangled name ref for type metadata for Swift.Dictionary<Swift.String, Swift.Int>
 outlined destroy of Swift.Dictionary<Swift.String, Swift.Int>
 method descriptor for Swift.Hashable._rawHashValue(seed: Swift.Int) -> Swift.Int
 method descriptor for Swift.Hashable.hash(into: inout Swift.Hasher) -> ()
@@ -379,8 +379,8 @@ protocol descriptor for Swift.Comparable
 protocol requirements base descriptor for Swift.Collection
 dispatch thunk of Swift.Collection.subscript.read : (A.Index) -> A.Element
 type metadata accessor for Swift.ClosedRange
-_$sSnySiGMd
-_$sSnySiGMR
+demangling cache variable for type metadata for Swift.Range<Swift.Int>
+mangled name ref for type metadata for Swift.Range<Swift.Int>
 lazy protocol witness table accessor for type Swift.Range<Swift.Int> and conformance < where A: Swift.Strideable, A.Stride: Swift.SignedInteger> Swift.Range<A> : Swift.Collection in Swift
 lazy protocol witness table cache variable for type Swift.Range<Swift.Int> and conformance < where A: Swift.Strideable, A.Stride: Swift.SignedInteger> Swift.Range<A> : Swift.Collection in Swift
 outlined init with copy of Swift.ClosedRange<A>
@@ -388,8 +388,8 @@ outlined destroy of Swift.ClosedRange<A>
 protocol conformance descriptor for < where A: Swift.Strideable, A.Stride: Swift.SignedInteger> Swift.Range<A> : Swift.Collection in Swift
 method descriptor for static Swift.Equatable.== infix(A, A) -> Swift.Bool
 protocol descriptor for Swift.Equatable
-_$sSS_SitMd
-_$sSS_SitMR
+demangling cache variable for type metadata for (Swift.String, Swift.Int)
+mangled name ref for type metadata for (Swift.String, Swift.Int)
 Swift.String.uppercased() -> Swift.String
 Swift.String.init(stringInterpolation: Swift.DefaultStringInterpolation) -> Swift.String
 Swift.String.init(_builtinStringLiteral: Builtin.RawPointer, utf8CodeUnitCount: Builtin.Word, isASCII: Builtin.Int1) -> Swift.String
