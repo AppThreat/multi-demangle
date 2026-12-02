@@ -1,0 +1,38 @@
+vendor/swift/lib/Demangling/NodePrinter.cpp
+  s_bb5b8d5f100a5e::t_5d656c7d1afd0d 515,2539-2542
+tests/corpus/swift/6.3.3/expected.txt
+  s_bb5b8d5f100a5e::t_df49673a1f4dea 268-269,304-305,308-309,322-323,330-333,339-340,350-351,356-357,382-383,391-392
+vendor/swift/lib/Demangling/Demangler.cpp
+  s_bb5b8d5f100a5e::t_70dd51ec187a4d 2585,2587-2588
+README.md
+  s_bb5b8d5f100a5e::t_4ee68ba8c1ee55 589
+  s_bb5b8d5f100a5e::t_b7d9736a50798e 15
+vendor/swift/lib/Demangling/Remangler.cpp
+  s_bb5b8d5f100a5e::t_1a3279571d4780 3411-3418
+vendor/swift/include/swift/Demangling/DemangleNodes.def
+  s_bb5b8d5f100a5e::t_09d9b6aaba3f67 285
+pyproject.toml
+  s_bb5b8d5f100a5e::t_0b819cc6f59301 7
+Cargo.toml
+  s_bb5b8d5f100a5e::t_0b819cc6f59301 3
+src/lib.rs
+  s_bb5b8d5f100a5e::t_074c82c1113d40 8
+Cargo.lock
+  s_bb5b8d5f100a5e::t_a21b65e3a1b9a2 373
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "87f9239a9b30c4f7db404b50896ce242ac5ffebf",
+  "prompts": {},
+  "sessions": {
+    "s_bb5b8d5f100a5e": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "sess_72ddfffe-0ae8-4373-8f7a-08c61948b797",
+        "model": "GLM-5.3"
+      },
+      "human_author": null
+    }
+  }
+}
