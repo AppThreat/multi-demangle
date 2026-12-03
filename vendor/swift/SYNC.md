@@ -87,10 +87,34 @@ workflow parses it to list upstream commits since the last sync.
   release-tag sync
 - Validation: cargo test --all-features PASS; pytest PASS; ASan/UBSan corpus PASS
 
+
+## 2026-12-02 — swift-6.4.3-RELEASE
+
+- Swift ref: swift-6.4.3-RELEASE (51bb1b87378c36f0b1dc9cfbb5491d6bb4af3ac2)
+- LLVM ref: swift-6.4.3-RELEASE (fb5f84d903a3b4e7aea15cd5666598a46f56c833)
+- Headers added to the manifest: none
+- Manifest files missing upstream: none
+- Diffstat:  4 files changed, 17 insertions(+), 1 deletion(-)
+- Mangling changes: the 6.4.3 demangler backport of upstream PR #93535
+  (c55919111a9, "[6.4.3][IRGen] Emit mangled name ref into TEXT") is the one
+  commit between the tags. The demangler now parses the lowercase `Md`
+  suffix (demangling cache variable for type metadata, the form the Swift
+  runtime actually emits; only uppercase `MD` was recognized before) and the
+  new `MR` suffix (mangled name ref for type metadata, new node kind
+  TypeMetadataMangledNameRef); the remangler now emits `Md` for demangling
+  cache variables (it previously emitted the invalid `MD`) and `MR` for the
+  new node. Symbols using these suffixes previously fell through unhandled
+  and were echoed back unchanged; the 6.3.3 corpus snapshot was regenerated
+  for the 22 such symbols (11 `Md`/`MR` pairs), which now demangle. The
+  6.4.0 corpus fixture contains no `Md`/`MR` symbols, so its snapshot is
+  unchanged
+- Validation: cargo test --all-features PASS (after the reviewed corpus
+  snapshot update); pytest PASS; ASan/UBSan corpus PASS
+
 <!-- sync-metadata
-swift-ref: swift-6.4.2-RELEASE
-swift-commit: 83eb12448e4323abbf81b0153dced2faff02d22f
-llvm-ref: swift-6.4.2-RELEASE
+swift-ref: swift-6.4.3-RELEASE
+swift-commit: 51bb1b87378c36f0b1dc9cfbb5491d6bb4af3ac2
+llvm-ref: swift-6.4.3-RELEASE
 llvm-commit: fb5f84d903a3b4e7aea15cd5666598a46f56c833
-date: 2026-11-01
+date: 2026-12-02
 -->
