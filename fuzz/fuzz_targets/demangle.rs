@@ -8,7 +8,7 @@
 //! differential generator's job, see `contrib/scripts/gen_dlang_symbols.py`).
 
 use libfuzzer_sys::fuzz_target;
-use multi_demangle::{Demangle, DemangleOptions};
+use multi_demangle::{demangle_as, Demangle, DemangleOptions};
 use symbolic_common::Name;
 
 /// Output bound. The crate's documented caps are 4 KiB for the C++ path
@@ -35,5 +35,10 @@ fuzz_target!(|data: &[u8]| {
             );
         }
         let _ = name.try_demangle(opts);
+        for language in ["nim", "ocaml", "haskell", "jni"] {
+            if let Some(demangled) = demangle_as(language, s, opts) {
+                assert!(demangled.len() <= OUTPUT_BOUND, "{language}: {s:?}");
+            }
+        }
     }
 });

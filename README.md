@@ -17,6 +17,10 @@ Currently supported languages are:
 | Fortran       | gfortran `mod_MOD_proc`, Intel `mod_mp_proc_`, and the plain g77 `name_` form — **explicit request only** (see below)  | `fortran`                             |
 | Kotlin/Native | `_kfun:` symbols with parameter types                                                                              | `kotlin-native`                       |
 | Ada (GNAT)    | `pkg__sub` encoding with escapes, operators, and markers — **explicit request only** (see below)                   | `ada`                                 |
+| Nim           | C and C++ backend names, Nim 1.x (except 1.6.0) and 2.x, **explicit request only** (see below)                     | `nim`                                 |
+| OCaml         | `camlModule__name_123` and `camlModule.name_123`, **explicit request only** (see below)                             | `ocaml`                               |
+| Haskell (GHC) | Z-encoded `unit_Module_name_info`, **explicit request only** (see below)                                            | `haskell`                             |
+| JNI           | `Java_pkg_Class_method[__signature]`, **explicit request only** (see below)                                         | `jni`                                 |
 | ObjC          | Selectors plus runtime metadata symbols (`_OBJC_CLASS_$_…`, `_OBJC_IVAR_$_…`, selector references)                 | always on                             |
 
 All of the above features are enabled by default. Disabling them trims the
@@ -208,6 +212,35 @@ assert_eq!(
 );
 ```
 
+### Nim, OCaml, Haskell, and JNI
+
+These four are also explicit-request-only, so you must already know which
+language a symbol comes from.
+
+| Language  | Mangled                                              | Demangled                                  |
+| --------- | ---------------------------------------------------- | ------------------------------------------ |
+| `nim`     | `toHex__pureZstrutils_u2107`                         | `pure/strutils.toHex`                      |
+| `ocaml`   | `camlStdlib__bytes__$2b$2b_2205`                     | `Stdlib.bytes.++`                          |
+| `haskell` | `base_GHCziBase_map_info`                            | `base:GHC.Base.map`                        |
+| `jni`     | `Java_com_example_Native_1Lib_over__ILjava_lang_String_2` | `com.example.Native_Lib.over(int, java.lang.String)` |
+
+Some information is not recoverable or is dropped on purpose. Nim 1.0 to 1.4
+symbols carry no module, so only the name is printed. OCaml stamps (`_123`) and
+GHC kind suffixes (`_info`, `_closure`, `_entry` and so on) are removed, so
+several symbols can render the same. JNI argument types are printed only for
+symbols that carry a signature, and only when parameters are requested. The
+module documentation of each backend lists the exact rules and their sources.
+
+```rust
+use multi_demangle::{demangle_as, DemangleOptions};
+
+assert_eq!(multi_demangle::detect_language("base_GHCziBase_map_info"), None);
+assert_eq!(
+    demangle_as("haskell", "base_GHCziBase_map_info", DemangleOptions::complete()),
+    Some("base:GHC.Base.map".to_string())
+);
+```
+
 ### Ada and Fortran are opt-in
 
 Every other supported scheme has a reserved prefix — `_Z`, `_R`, `$s`, `_D`,
@@ -235,7 +268,8 @@ rewrites far more correct names than it fixes — and it fails *destructively*,
 turning a correct name into a plausible-looking wrong one rather than leaving
 it alone.
 
-So both are reached only by naming the language:
+So both are reached only by naming the language. The same holds for Nim, OCaml,
+Haskell, and JNI, whose names are ordinary C identifiers too:
 
 ```rust
 use multi_demangle::{demangle_as, DemangleOptions};
@@ -506,7 +540,7 @@ Options:
 | -------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `-n, --name-only`                      | names only, no parameters or return types                                                                                                                                                                                            |
 | `--no-parameters` / `--no-return-type` | individual output toggles                                                                                                                                                                                                            |
-| `-l, --language <LANG>`                | force a backend instead of auto-detecting (`cpp`, `rust`, `swift`, `objc`, `objcpp`, `d`, `fortran`, `kotlin-native`, `ada`, `scala-native`); **required** for `ada` and `fortran`, which are never auto-detected                     |
+| `-l, --language <LANG>`                | force a backend instead of auto-detecting (`cpp`, `rust`, `swift`, `objc`, `objcpp`, `d`, `fortran`, `kotlin-native`, `ada`, `scala-native`, `nim`, `ocaml`, `haskell`, `jni`); **required** for `ada`, `fortran`, `nim`, `ocaml`, `haskell` and `jni`, which are never auto-detected                     |
 | `--normalize`                          | apply the symbol hygiene passes (`__imp_`, `@plt`, ELF versions, Rust hash suffixes and `$`-escapes, `.llvm.` clone suffixes, pseudo-symbols) to symbols that cannot be demangled, then demangle the cleaned symbol when it succeeds |
 | `-s, --structured`                     | print one JSON record per symbol with its status, language, linker decorations, and the structured fields (name, namespace, kind, parameters, return type, generics, hash)                                                           |
 | `--list-languages`                     | print the supported languages and the backends enabled in this build                                                                                                                                                                 |

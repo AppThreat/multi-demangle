@@ -32,7 +32,7 @@ const LANGUAGE_COLUMN_WIDTH: usize = 14;
 #[derive(Parser, Debug)]
 #[command(
     name = "multi-demangle",
-    about = "Demangle C++, Rust, Swift, ObjC, D, Fortran, Kotlin/Native, Ada, and Scala Native symbols"
+    about = "Demangle C++, Rust, Swift, ObjC, D, Fortran, Kotlin/Native, Ada, Scala Native, Nim, OCaml, Haskell, and JNI symbols"
 )]
 struct Cli {
     /// Mangled symbols to demangle, one result per line. When omitted,
@@ -56,8 +56,9 @@ struct Cli {
     no_return_type: bool,
 
     /// Force this language backend instead of auto-detecting. Required for
-    /// `ada` and `fortran`, which are never auto-detected: their manglings
-    /// are flat identifier shapes that fit ordinary C symbols just as well.
+    /// `ada`, `fortran`, `nim`, `ocaml`, `haskell` and `jni`, which are never
+    /// auto-detected: their manglings are flat identifier shapes that fit
+    /// ordinary C symbols just as well.
     #[arg(short = 'l', long, value_enum)]
     language: Option<LanguageArg>,
 
@@ -107,6 +108,14 @@ enum LanguageArg {
     KotlinNative,
     /// Ada (GNAT `pkg__sub` encoding).
     Ada,
+    /// Nim (C and C++ backends).
+    Nim,
+    /// OCaml native code.
+    Ocaml,
+    /// Haskell (GHC).
+    Haskell,
+    /// JNI native method names.
+    Jni,
     /// Scala Native (`_SM`-prefixed symbols).
     ScalaNative,
 }
@@ -126,6 +135,10 @@ impl LanguageArg {
             LanguageArg::Fortran
             | LanguageArg::KotlinNative
             | LanguageArg::Ada
+            | LanguageArg::Nim
+            | LanguageArg::Ocaml
+            | LanguageArg::Haskell
+            | LanguageArg::Jni
             | LanguageArg::ScalaNative => Language::Unknown,
         }
     }
@@ -145,6 +158,10 @@ impl LanguageArg {
             LanguageArg::Fortran => Some("fortran"),
             LanguageArg::KotlinNative => Some("kotlin-native"),
             LanguageArg::Ada => Some("ada"),
+            LanguageArg::Nim => Some("nim"),
+            LanguageArg::Ocaml => Some("ocaml"),
+            LanguageArg::Haskell => Some("haskell"),
+            LanguageArg::Jni => Some("jni"),
         }
     }
 
@@ -560,6 +577,18 @@ fn enabled_backends() -> Vec<&'static str> {
     if cfg!(feature = "ada") {
         backends.push("ada");
     }
+    if cfg!(feature = "nim") {
+        backends.push("nim");
+    }
+    if cfg!(feature = "ocaml") {
+        backends.push("ocaml");
+    }
+    if cfg!(feature = "haskell") {
+        backends.push("haskell");
+    }
+    if cfg!(feature = "jni") {
+        backends.push("jni");
+    }
     // ObjC selectors and metadata symbols are handled without a backend.
     backends.push("objc");
     backends
@@ -666,6 +695,30 @@ fn list_languages() {
         "{:<width$}Ada (GNAT){}",
         "ada",
         feature_note(cfg!(feature = "ada"), "ada"),
+        width = LANGUAGE_COLUMN_WIDTH
+    );
+    println!(
+        "{:<width$}Nim{}",
+        "nim",
+        feature_note(cfg!(feature = "nim"), "nim"),
+        width = LANGUAGE_COLUMN_WIDTH
+    );
+    println!(
+        "{:<width$}OCaml{}",
+        "ocaml",
+        feature_note(cfg!(feature = "ocaml"), "ocaml"),
+        width = LANGUAGE_COLUMN_WIDTH
+    );
+    println!(
+        "{:<width$}Haskell (GHC){}",
+        "haskell",
+        feature_note(cfg!(feature = "haskell"), "haskell"),
+        width = LANGUAGE_COLUMN_WIDTH
+    );
+    println!(
+        "{:<width$}JNI native methods{}",
+        "jni",
+        feature_note(cfg!(feature = "jni"), "jni"),
         width = LANGUAGE_COLUMN_WIDTH
     );
 }

@@ -1,0 +1,17 @@
+# Golden tier: checked by hand against the encoding in src/ocaml.rs.
+# Sources of the symbols: opt-in-languages-provenance.txt.
+camlStdlib__array__map_154	Stdlib.array.map
+camlStdlib__anon_fn$5bstdlib$2eml$3a334$2c0$2d$2d54$5d_1453	Stdlib.anon_fn[stdlib.ml:334,0--54]
+camlStdlib__bytes__$2b$2b_2205	Stdlib.bytes.++
+camlDune__exe__Tsan_check.inc_272	Dune.exe.Tsan_check.inc
+camlDune__exe__Tsan_check.entry	Dune.exe.Tsan_check.entry
+camlStdlib__Domain.body_735	Stdlib.Domain.body
+camlStdlib__Domain.spawn_730	Stdlib.Domain.spawn
+camlDune__exe__Race__fun_560	Dune.exe.Race.fun
+camlRace__fun_560	Race.fun
+camlBank.transfer_322	Bank.transfer
+camlDune__exe__Bank_test.money_shuffle_270	Dune.exe.Bank_test.money_shuffle
+camlStdlib__Array.iteri_367	Stdlib.Array.iteri
+camlDune__exe__Matmul__entry	Dune.exe.Matmul.entry
+camlDune__exe__Matmul__matrix_multiply_211	Dune.exe.Matmul.matrix_multiply
+camlStdlib__random__intaux_278	Stdlib.random.intaux

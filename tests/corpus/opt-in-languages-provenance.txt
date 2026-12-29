@@ -1,0 +1,40 @@
+# Where the Nim, OCaml, Haskell and JNI corpus symbols come from. All were
+# written by a compiler; none is composed by hand. Retrieved 2026-12-29.
+
+## jni_symbols.txt
+javac 27 (macOS arm64), run here:
+  javac -encoding utf-8 -h out -d out contrib/fixtures/jni/Native_Lib.java
+The symbols are the function names declared in the generated headers.
+
+## nim_symbols.txt
+Not compiled here (no Nim toolchain). Taken from C code written by the Nim
+compiler and from compiler output quoted in bug reports.
+
+Nim 2.3.1, https://github.com/nim-lang/csources_v3 at eeab3ac4 (c_code/1_1 and
+c_code/1_2): toHex, encodeUrl, copyMem, and every `_u<n>` symbol down to at.
+Nim 2.x nimcache committed by a project,
+https://github.com/nimmer-jp/nimtra (.nimcache-core-only): eqtrace, framePtr.
+Nim 1.9.1, https://github.com/nim-lang/csources_v2 at 86742fb0 (c_code):
+minuspercent_..._790, eqdestroy___options_2683,
+eqdestroy___stdZassertions_13.
+Nim 1.x, gcc warnings quoted in
+https://github.com/nim-lang/Nim/issues/17366 (cmp, contains, insert) and
+https://github.com/nim-lang/Nim/issues/18355 (repr, reprObject).
+
+## ocaml_symbols.txt
+Not compiled here (no OCaml toolchain).
+https://github.com/torvalds/linux/blob/master/tools/perf/tests/demangle-ocaml-test.c
+  (the three camlStdlib__array, anon_fn and bytes symbols)
+https://github.com/ocaml/dune/blob/main/doc/howto/use-multiple-build-contexts.md
+  (Tsan_check, Stdlib__Domain.body_735 and spawn_730)
+https://github.com/ocaml/ocaml.org/blob/main/data/tutorials/guides/1wf_01_debugging.md
+  (Race)
+https://github.com/ocaml/ocaml.org/blob/main/data/tutorials/guides/1wf_04_multicore_ready.md
+  (Bank, Bank_test, Stdlib__Array)
+https://github.com/ocaml-multicore/parallel-programming-in-multicore-ocaml/blob/master/README.md
+  (Matmul, Stdlib__random)
+
+## haskell_symbols.txt
+Not compiled here (no GHC toolchain). Dynamic symbol names of libraries built
+by GHC 9.8.4, as listed in
+https://github.com/getsolus/packages/blob/d35b7ac2/packages/x/xmonad/abi_used_symbols

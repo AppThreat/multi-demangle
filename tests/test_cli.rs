@@ -262,6 +262,10 @@ fn list_languages_prints_languages() {
         "fortran",
         "kotlin-native",
         "ada",
+        "nim",
+        "ocaml",
+        "haskell",
+        "jni",
     ] {
         assert!(
             out.stdout.contains(language),
@@ -295,6 +299,10 @@ fn ada_and_fortran_need_an_explicit_language() {
     for symbol in [
         "ada__exceptions__last_chance_handlerXn",
         "__my_module_MOD_my_proc",
+        "toHex__pureZstrutils_u2107",
+        "camlStdlib__List.map_270",
+        "base_GHCziBase_map_info",
+        "Java_com_example_Native_1Lib_plain",
     ] {
         let out = run(&[symbol], None);
         assert_eq!(out.stdout, format!("{symbol}\n"), "for {symbol}");
@@ -307,6 +315,14 @@ fn ada_and_fortran_need_an_explicit_language() {
             "ada.exceptions.last_chance_handler",
         ),
         ("fortran", "__my_module_MOD_my_proc", "my_module::my_proc"),
+        ("nim", "toHex__pureZstrutils_u2107", "pure/strutils.toHex"),
+        ("ocaml", "camlStdlib__List.map_270", "Stdlib.List.map"),
+        ("haskell", "base_GHCziBase_map_info", "base:GHC.Base.map"),
+        (
+            "jni",
+            "Java_p_q_r_A_f__ILjava_lang_String_2",
+            "p.q.r.A.f(int, java.lang.String)",
+        ),
     ] {
         let out = run(&["--language", language, symbol], None);
         assert_eq!(out.status, 0, "for {symbol}");
