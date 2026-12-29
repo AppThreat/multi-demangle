@@ -127,10 +127,35 @@ Itanium kinds come from the mangling grammar's own prefixes (`_ZGV` guard
 variables, `_ZTV`/`_ZTC` vtables, `_ZTh`/`_ZTv` thunks). Text-derived
 extraction remains the fallback for every language.
 
-One stated Itanium limitation: thunk symbols (`_ZTh`/`_ZTv`) classify with
-the right kind, but their target identity is not extracted — the leaf name
-stays the full brace rendering (`{virtual override thunk(...)}`) since the
-demangled form is descriptive and no Itanium AST is available to walk.
+For Itanium special names (`vtable for X`, `VTT for X`, `typeinfo for X`,
+`typeinfo name for X`, the thunks, guard variables, reference temporaries, and
+the TLS functions), `namespace` and `name` describe `X`, while `display` keeps
+the whole phrase. A construction vtable `A-in-B` is named after `A`.
+
+One Itanium limitation comes from `cpp_demangle`: symbols with a constrained
+template parameter, such as `_Z3conITk1CiEvT_` from `template<C T>`, are not
+demangled.
+
+### C++ type names from RTTI
+
+Stripped binaries still carry the names of polymorphic types in their run-time
+type information. `demangle_type_name` decodes both the Itanium typeinfo name
+strings and the MSVC type descriptor names, and returns `None` unless the whole
+input is one type:
+
+```rust
+use multi_demangle::demangle_type_name;
+
+assert_eq!(demangle_type_name("N3foo3barE").as_deref(), Some("foo::bar"));
+assert_eq!(demangle_type_name("*PKc").as_deref(), Some("char const*"));
+assert_eq!(demangle_type_name(".?AVbar@foo@@").as_deref(), Some("class foo::bar"));
+assert_eq!(demangle_type_name(".PEAVFoo@@").as_deref(), Some("class Foo *"));
+```
+
+Itanium encodings look like ordinary text (`i` is `int`), so only this call
+and the CLI's `--types` decode them. The MSVC `.?A` form is unambiguous and is
+also recognized by `demangle` and `detect_language`. MSVC pointers to data
+members and pointer or reference template arguments are not supported.
 
 ### New-language backends (D, Fortran, Kotlin/Native, Ada)
 
@@ -386,6 +411,16 @@ operator+(CRelAngle const &, CRelAngle const &)
 `demangle_symbol` returns the original string unchanged when the language cannot
 be detected or demangling fails.
 
+C++ type names from run-time type information have their own function, which
+returns `None` for anything that is not exactly one type:
+
+```
+>>> multi_demangle.demangle_type_name("N3foo3barE")
+'foo::bar'
+>>> multi_demangle.demangle_type_name(".?AUFoo@@")
+'struct Foo'
+```
+
 ### Batch demangling
 
 `demangle_symbols` demangles a whole batch in one call, releasing the GIL for
@@ -538,6 +573,7 @@ Options:
 | `--normalize`                          | apply the symbol hygiene passes (`__imp_`, `@plt`, ELF versions, Rust hash suffixes and `$`-escapes, `.llvm.` clone suffixes, pseudo-symbols) to symbols that cannot be demangled, then demangle the cleaned symbol when it succeeds |
 | `-s, --structured`                     | print one JSON record per symbol with its status, language, linker decorations, and the structured fields (name, namespace, kind, parameters, return type, generics, hash)                                                           |
 | `--canonical`                          | print the canonical name of each symbol (see [Canonical names](#canonical-names)); symbols without one pass through unchanged                                                                                                        |
+| `--types`                              | read C++ RTTI type names instead of symbols, one per argument or per line of stdin; cannot be combined with the other output options                                                                                                 |
 | `--list-languages`                     | print the supported languages and the backends enabled in this build                                                                                                                                                                 |
 | `--color=auto/always/never`            | colorize successfully demangled output (auto is the default)                                                                                                                                                                         |
 

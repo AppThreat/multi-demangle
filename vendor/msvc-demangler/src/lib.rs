@@ -483,7 +483,24 @@ struct ParserState<'a> {
     memorized_names: Vec<Name<'a>>,
 
     memorized_types: Vec<Type<'a>>,
+
+    // The cost of each memorized name and type, charged again each time a
+    // back reference copies it.
+    name_costs: Vec<usize>,
+    type_costs: Vec<usize>,
+
+    // Nesting depth of the productions being read, and the total size of the
+    // tree built so far. Both are limited, see MAX_DEPTH and MAX_COST.
+    depth: usize,
+    cost: usize,
 }
+
+// Deeper nesting than this overflows the stack of an ordinary thread.
+const MAX_DEPTH: usize = 64;
+
+// Back references copy whole subtrees, so a short input can describe a tree
+// that does not fit in memory. A node costs one plus the bytes of its name.
+const MAX_COST: usize = 1 << 17;
 
 impl<'a> ParserState<'a> {
     fn fail(&self, s: &'static str) -> Error {
@@ -494,7 +511,31 @@ impl<'a> ParserState<'a> {
         Error::new_parse_error(Cow::Owned(format!("{}", args)), self.input, self.offset)
     }
 
+    fn charge(&mut self, cost: usize) -> Result<()> {
+        self.cost = self.cost.saturating_add(cost);
+        if self.cost > MAX_COST {
+            return Err(self.fail("symbol expands to too large a tree"));
+        }
+        Ok(())
+    }
+
+    // Runs `read` one level further down.
+    fn nested<T>(&mut self, read: impl FnOnce(&mut Self) -> Result<T>) -> Result<T> {
+        if self.depth >= MAX_DEPTH {
+            return Err(self.fail("symbol is nested too deeply"));
+        }
+        self.depth += 1;
+        self.charge(1)?;
+        let result = read(self);
+        self.depth -= 1;
+        result
+    }
+
     fn parse(&mut self) -> Result<ParseResult<'a>> {
+        self.nested(Self::parse_inner)
+    }
+
+    fn parse_inner(&mut self) -> Result<ParseResult<'a>> {
         // MSVC-style mangled symbols must start with b'?'.
         if !self.consume(b"?") {
             return Err(self.fail("does not start with b'?'"));
@@ -857,18 +898,20 @@ impl<'a> ParserState<'a> {
 
     // First 10 strings can be referenced by special names ?0, ?1, ..., ?9.
     // Memorize it.
-    fn memorize_name(&mut self, n: &Name<'a>) {
+    fn memorize_name(&mut self, n: &Name<'a>, cost: usize) {
         // TODO: the contains check does an equality check on the Name enum, which
         // might do unexpected things in subtle cases. It's not a pure string equality check.
         if self.memorized_names.len() < 10 && !self.memorized_names.contains(n) {
             self.memorized_names.push(n.clone());
+            self.name_costs.push(cost);
         }
     }
-    fn memorize_type(&mut self, t: &Type<'a>) {
+    fn memorize_type(&mut self, t: &Type<'a>, cost: usize) {
         // TODO: the contains check does an equality check on the Type enum, which
         // might do unexpected things in subtle cases. It's not a pure string equality check.
         if self.memorized_types.len() < 10 && !self.memorized_types.contains(t) {
             self.memorized_types.push(t.clone());
+            self.type_costs.push(cost);
         }
     }
 
@@ -876,19 +919,29 @@ impl<'a> ParserState<'a> {
         // Templates have their own context for backreferences.
         let saved_memorized_names = mem::take(&mut self.memorized_names);
         let saved_memorized_types = mem::take(&mut self.memorized_types);
+        let saved_name_costs = mem::take(&mut self.name_costs);
+        let saved_type_costs = mem::take(&mut self.type_costs);
         let name = self.read_unqualified_name(false)?; // how does wine deal with ??$?DM@std@@YA?AV?$complex@M@0@ABMABV10@@Z
         let template_params = self.read_params()?;
         let _ = mem::replace(&mut self.memorized_names, saved_memorized_names);
         let _ = mem::replace(&mut self.memorized_types, saved_memorized_types);
+        self.name_costs = saved_name_costs;
+        self.type_costs = saved_type_costs;
         Ok(Name::Template(Box::new(name), template_params))
     }
 
     fn read_nested_name(&mut self) -> Result<Name<'a>> {
+        self.nested(Self::read_nested_name_inner)
+    }
+
+    fn read_nested_name_inner(&mut self) -> Result<Name<'a>> {
+        let start = self.cost;
         let name = if let Some(i) = self.read_digit() {
             let i = i as usize;
             if i >= self.memorized_names.len() {
                 return Err(self.fail("name reference too large"));
             }
+            self.charge(self.name_costs[i])?;
             self.memorized_names[i].clone()
         } else if self.consume(b"?") {
             match self.peek() {
@@ -896,7 +949,7 @@ impl<'a> ParserState<'a> {
                 _ => {
                     if self.consume(b"$") {
                         let name = self.read_template_name()?;
-                        self.memorize_name(&name);
+                        self.memorize_name(&name, self.cost - start);
                         name
                     } else if self.consume(b"A") {
                         let id = if self.consume(b"0x") {
@@ -912,14 +965,16 @@ impl<'a> ParserState<'a> {
                         let memorize = id.is_some();
                         let name = Name::AnonymousNamespace(id);
                         if memorize {
-                            self.memorize_name(&name);
+                            self.memorize_name(&name, 1);
                         }
                         name
                     } else if self.consume(b"Q") {
                         let name = self.read_string()?;
                         self.expect(b"@")?;
+                        self.charge(name.len())?;
+                        let cost = name.len();
                         let name = Name::AsInterface(name);
-                        self.memorize_name(&name);
+                        self.memorize_name(&name, cost);
                         name
                     } else {
                         let discriminator = self.read_number()?;
@@ -930,24 +985,28 @@ impl<'a> ParserState<'a> {
         } else {
             // Non-template functions or classes.
             let name = self.read_string()?;
+            self.charge(name.len())?;
+            let cost = name.len();
             let name = Name::NonTemplate(name);
-            self.memorize_name(&name);
+            self.memorize_name(&name, cost);
             name
         };
         Ok(name)
     }
 
     fn read_unqualified_name(&mut self, function: bool) -> Result<Name<'a>> {
+        let start = self.cost;
         let name = if let Some(i) = self.read_digit() {
             let i = i as usize;
             if i >= self.memorized_names.len() {
                 return Err(self.fail("name reference too large"));
             }
+            self.charge(self.name_costs[i])?;
             self.memorized_names[i].clone()
         } else if self.consume(b"?$") {
             let name = self.read_template_name()?;
             if !function {
-                self.memorize_name(&name);
+                self.memorize_name(&name, self.cost - start);
             }
             name
         } else if self.consume(b"?") {
@@ -955,8 +1014,10 @@ impl<'a> ParserState<'a> {
         } else {
             // Non-template functions or classes.
             let name = self.read_string()?;
+            self.charge(name.len())?;
+            let cost = name.len();
             let name = Name::NonTemplate(name);
-            self.memorize_name(&name);
+            self.memorize_name(&name, cost);
             name
         };
         Ok(name)
@@ -1308,7 +1369,11 @@ impl<'a> ParserState<'a> {
     }
 
     // Reads a variable type.
-    fn read_var_type(&mut self, mut sc: StorageClass) -> Result<Type<'a>> {
+    fn read_var_type(&mut self, sc: StorageClass) -> Result<Type<'a>> {
+        self.nested(|state| state.read_var_type_inner(sc))
+    }
+
+    fn read_var_type_inner(&mut self, mut sc: StorageClass) -> Result<Type<'a>> {
         if self.consume(b"W4") {
             let name = self.read_name(false)?;
             return Ok(Type::Enum(name, sc));
@@ -1384,6 +1449,7 @@ impl<'a> ParserState<'a> {
                 return Err(self.fail_args(format_args!("invalid backreference: {}", n)));
             }
 
+            self.charge(self.type_costs[n as usize])?;
             return Ok(self.memorized_types[n as usize].clone());
         }
 
@@ -1456,7 +1522,8 @@ impl<'a> ParserState<'a> {
     fn read_nested_array(&mut self, dimension: i32) -> Result<(Type<'a>, StorageClass)> {
         if dimension > 0 {
             let len = self.read_number()?;
-            let (inner_array, storage_class) = self.read_nested_array(dimension - 1)?;
+            let (inner_array, storage_class) =
+                self.nested(|state| state.read_nested_array(dimension - 1))?;
             Ok((
                 Type::Array(len, Box::new(inner_array), storage_class),
                 storage_class,
@@ -1496,19 +1563,21 @@ impl<'a> ParserState<'a> {
                 if n as usize >= self.memorized_types.len() {
                     return Err(self.fail_args(format_args!("invalid backreference: {}", n)));
                 }
+                self.charge(self.type_costs[n as usize])?;
                 // println!("reading a type from memorized_types[{}]. full list: {:#?}", n, self.memorized_types);
                 params.push(self.memorized_types[n as usize].clone());
                 continue;
             }
 
             let len = self.remaining.len();
+            let start = self.cost;
 
             let param_type = self.read_var_type(StorageClass::empty())?;
 
             // Single-letter types are ignored for backreferences because
             // memorizing them doesn't save anything.
             if len - self.remaining.len() > 1 {
-                self.memorize_type(&param_type);
+                self.memorize_type(&param_type, self.cost - start);
             }
             params.push(param_type);
         }
@@ -1550,6 +1619,10 @@ pub fn parse(input: &str) -> Result<ParseResult<'_>> {
         offset: 0,
         memorized_names: Vec::with_capacity(10),
         memorized_types: Vec::with_capacity(10),
+        name_costs: Vec::with_capacity(10),
+        type_costs: Vec::with_capacity(10),
+        depth: 0,
+        cost: 0,
     };
     state.parse()
 }
@@ -2341,8 +2414,9 @@ impl Serializer<'_> {
                 self.serialize(val);
             }
             Name::AnonymousNamespace(_) => {
-                // this should never happen as they are handled elsewhere
-                debug_assert!(false, "not supposed to be here");
+                // Only a back reference can put an anonymous namespace
+                // here.
+                self.w.extend(b"`anonymous namespace'");
             }
         }
     }

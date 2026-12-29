@@ -50,6 +50,24 @@ fn arg_mode_demangles_each_argument() {
 }
 
 #[test]
+#[cfg(all(feature = "cpp", feature = "msvc"))]
+fn types_flag() {
+    let out = run(
+        &["--types", "N3foo3barE", "*3Foo", ".PEAVFoo@@", "3Foox"],
+        None,
+    );
+    assert_eq!(out.status, 0);
+    assert_eq!(out.stdout, "foo::bar\nFoo\nclass Foo *\n3Foox\n");
+
+    // A line of stdin is decoded only as a whole, so words in prose stay.
+    let out = run(&["--types"], Some("  PKc\n.?AUFoo@@\r\ni am here\n"));
+    assert_eq!(out.stdout, "  char const*\nstruct Foo\r\ni am here\n");
+
+    let out = run(&["--types", "--structured", "i"], None);
+    assert_ne!(out.status, 0);
+}
+
+#[test]
 fn name_only_flag() {
     let out = run(&["-n", "_Z1hic"], None);
     assert_eq!(out.stdout, "h\n");

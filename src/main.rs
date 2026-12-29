@@ -21,8 +21,8 @@ use std::sync::LazyLock;
 
 use clap::{CommandFactory, FromArgMatches, Parser, ValueEnum};
 use multi_demangle::{
-    canonical_name, classify_symbol, language_name, Decoration, Demangle, DemangleOptions,
-    DemangledInfo, Normalizer, SymbolStatus,
+    canonical_name, classify_symbol, demangle_type_name, language_name, Decoration, Demangle,
+    DemangleOptions, DemangledInfo, Normalizer, SymbolStatus,
 };
 use symbolic_common::{Language, Name, NameMangling};
 
@@ -68,6 +68,17 @@ struct Cli {
     /// processed, not only the ones that look mangled.
     #[arg(long)]
     normalize: bool,
+
+    /// Treat the input as C++ type names from run-time type information
+    /// (`N3foo3barE`, `PKc`, `.?AVFoo@@`). Each argument, or each line of
+    /// stdin, is one type name; anything else passes through unchanged.
+    #[arg(
+        long,
+        conflicts_with_all = [
+            "name_only", "no_parameters", "no_return_type", "language", "normalize", "structured",
+        ]
+    )]
+    types: bool,
 
     /// Print one JSON record per symbol with its demangled form, status,
     /// language, and linker decorations. In filter mode, records are
@@ -333,6 +344,40 @@ fn run_filter(renderer: &Renderer, structured: bool) -> io::Result<()> {
             writeln!(out, "{rendered}")?;
         }
     }
+}
+
+/// The `--types` rendering of one type name, or the input when it is not one.
+fn render_type(name: &str, color: bool) -> Cow<'_, str> {
+    match demangle_type_name(name) {
+        Some(demangled) if color => Cow::Owned(format!("\x1b[1m{demangled}\x1b[0m")),
+        Some(demangled) => Cow::Owned(demangled),
+        None => Cow::Borrowed(name),
+    }
+}
+
+/// `--types` mode. A line of stdin is decoded only when it is a type name as a
+/// whole (surrounding whitespace aside), because ordinary words inside a line
+/// are often valid encodings.
+fn run_types(color: bool, symbols: &[String]) -> io::Result<()> {
+    let stdout = io::stdout();
+    let mut out = BufWriter::new(stdout.lock());
+    for name in symbols {
+        writeln!(out, "{}", render_type(name, color))?;
+    }
+    if symbols.is_empty() {
+        let mut reader = io::stdin().lock();
+        let mut buf = Vec::new();
+        while reader.read_until(b'\n', &mut buf)? != 0 {
+            let line = String::from_utf8_lossy(&buf);
+            let line = line.strip_suffix('\n').unwrap_or(&line);
+            let name = line.trim();
+            let lead = &line[..line.len() - line.trim_start().len()];
+            let trail = &line[lead.len() + name.len()..];
+            writeln!(out, "{lead}{}{trail}", render_type(name, color))?;
+            buf.clear();
+        }
+    }
+    out.flush()
 }
 
 /// Demangles each command line argument to one output line.
@@ -716,7 +761,9 @@ fn main() -> ExitCode {
         color: resolve_color(cli.color, cli.structured),
     };
 
-    let result = if cli.symbols.is_empty() {
+    let result = if cli.types {
+        run_types(renderer.color, &cli.symbols)
+    } else if cli.symbols.is_empty() {
         run_filter(&renderer, cli.structured)
     } else {
         run_arguments(&renderer, cli.structured, &cli.symbols)

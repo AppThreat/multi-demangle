@@ -253,7 +253,33 @@ pub(crate) fn demangle_structured(name: &Name<'_>, opts: DemangleOptions) -> Opt
     if matches!(language, Language::Cpp | Language::ObjCpp) && crate::is_maybe_msvc(sym) {
         display_for_split = msvc::strip_display_prefixes(display_for_split);
     }
+    // Itanium special names (`vtable for X`, thunks, ...) describe another
+    // entity, which is what the structured fields are taken from.
+    let special = match language {
+        Language::Cpp | Language::ObjCpp if crate::is_maybe_cpp(sym) => {
+            split_special_name(&display)
+        }
+        _ => None,
+    };
+    if let Some((_, entity)) = special {
+        display_for_split = entity;
+    }
+    // A type descriptor name is rendered as `class ns::Foo`; only the path is
+    // wanted.
+    let type_descriptor = crate::is_msvc_type_descriptor(sym);
+    if type_descriptor {
+        for keyword in ["class ", "struct ", "union ", "enum "] {
+            if let Some(path) = display_for_split.strip_prefix(keyword) {
+                display_for_split = path;
+                break;
+            }
+        }
+    }
     let (path, mut parameters, mut return_type) = match language {
+        _ if type_descriptor => (display_for_split.to_string(), None, None),
+        _ if special.is_some_and(|(kind, _)| kind.names_type_or_data()) => {
+            (display_for_split.to_string(), None, None)
+        }
         Language::Cpp | Language::ObjCpp => split_cpp_signature(display_for_split),
         // Neither Rust scheme encodes a signature, so parentheses in a Rust
         // rendering always belong to a type in the path.
@@ -273,7 +299,16 @@ pub(crate) fn demangle_structured(name: &Name<'_>, opts: DemangleOptions) -> Opt
     if leaf_name.is_empty() {
         leaf_name = sym.to_string();
     }
-    let mut kind = classify_kind(sym, language, &display, &namespace, &leaf_name, is_member);
+    // `int ns::Foo::*` is one pointer-to-member type, not a path ending in `*`.
+    if special.is_some() && path.contains("::*") {
+        namespace.clear();
+        leaf_name.clone_from(&path);
+    }
+    let mut kind = match special.and_then(|(kind, _)| kind.demangled_kind()) {
+        Some(kind) => kind,
+        None if type_descriptor => DemangledKind::TypeInfo,
+        None => classify_kind(sym, language, &display, &namespace, &leaf_name, is_member),
+    };
     let mut is_generic = template_args.is_some();
 
     // Phase 2: where a backend exposes its parse tree, the AST's kind and
@@ -479,32 +514,94 @@ fn dlang_info(sym: &str, language: Language, opts: DemangleOptions) -> Option<De
     None
 }
 
+/// What a special name says about the entity it names.
+#[derive(Clone, Copy)]
+enum SpecialName {
+    VirtualTable,
+    TypeInfo,
+    Thunk,
+    /// Guard variables and reference temporaries of static storage.
+    StaticData,
+    /// TLS initialization and wrapper functions.
+    TlsFunction,
+    /// Transaction clones, which are classified like the function they copy.
+    Clone,
+}
+
+impl SpecialName {
+    /// Whether the entity is a type or a variable, whose rendering has no
+    /// signature to split off.
+    fn names_type_or_data(self) -> bool {
+        !matches!(self, SpecialName::Thunk | SpecialName::Clone)
+    }
+
+    /// The kind of the symbol, unless it follows from the entity named.
+    fn demangled_kind(self) -> Option<DemangledKind> {
+        match self {
+            SpecialName::VirtualTable => Some(DemangledKind::VirtualTable),
+            SpecialName::TypeInfo => Some(DemangledKind::TypeInfo),
+            SpecialName::Thunk => Some(DemangledKind::MethodThunk),
+            SpecialName::StaticData => Some(DemangledKind::StaticVariable),
+            SpecialName::TlsFunction => Some(DemangledKind::Function),
+            SpecialName::Clone => None,
+        }
+    }
+}
+
+/// The leading texts of Itanium special names, as `cpp_demangle` prints them.
+const SPECIAL_NAMES: &[(&str, SpecialName)] = &[
+    ("vtable for ", SpecialName::VirtualTable),
+    ("VTT for ", SpecialName::VirtualTable),
+    ("construction vtable for ", SpecialName::VirtualTable),
+    ("typeinfo for ", SpecialName::TypeInfo),
+    ("typeinfo name for ", SpecialName::TypeInfo),
+    ("typeinfo fn for ", SpecialName::TypeInfo),
+    ("non-virtual thunk to ", SpecialName::Thunk),
+    ("virtual thunk to ", SpecialName::Thunk),
+    ("covariant return thunk to ", SpecialName::Thunk),
+    ("guard variable for ", SpecialName::StaticData),
+    ("reference temporary #", SpecialName::StaticData),
+    ("TLS init function for ", SpecialName::TlsFunction),
+    ("TLS wrapper function for ", SpecialName::TlsFunction),
+    ("transaction clone for ", SpecialName::Clone),
+    ("non-transaction clone for ", SpecialName::Clone),
+];
+
+/// Splits an Itanium special name into its category and the rendering of the
+/// entity it is about. A ` [clone ...]` suffix is not part of the entity.
+///
+/// A construction vtable (`A-in-B`) is that of the base `A` while an object
+/// of type `B` is under construction, so `A` is the entity.
+fn split_special_name(display: &str) -> Option<(SpecialName, &str)> {
+    let (prefix, kind) = SPECIAL_NAMES
+        .iter()
+        .find(|(prefix, _)| display.starts_with(prefix))?;
+    let mut entity = &display[prefix.len()..];
+    if let Some(end) = entity.find(" [clone ") {
+        entity = &entity[..end];
+    }
+    if *prefix == "reference temporary #" {
+        entity = entity.split_once(" for ")?.1;
+    } else if *prefix == "construction vtable for " {
+        if let Some(end) = find_top_level_outside_parens(entity, "-in-") {
+            entity = &entity[..end];
+        }
+    }
+    Some((*kind, entity))
+}
+
+/// Finds `needle` in `text` outside any `<...>` or `(...)` group.
+fn find_top_level_outside_parens(text: &str, needle: &str) -> Option<usize> {
+    split_top_level(text, needle)
+        .first()
+        .map(|head| head.len())
+        .filter(|&end| end < text.len())
+}
+
 /// Splits a C++ rendering into its name path, parameters, and return type
 /// using the shared signature analyzer (which locates the parameter list and
-/// the name that precedes it). Brace-wrapped special forms (`{vtable(...)}`,
-/// `{typeinfo(...)}`, ...) are unwrapped to their inner path first; thunk
-/// forms keep their full rendering as the name.
+/// the name that precedes it).
 fn split_cpp_signature(display: &str) -> (String, Option<Vec<String>>, Option<String>) {
-    // Guard variables and reference temps render as
-    // "<kind> for <enclosing function>()::<name>"; the parenthesized
-    // function in the middle is not a signature of this entity, so the
-    // inner path is taken verbatim.
-    for prefix in ["guard variable for ", "reference temporary for "] {
-        if let Some(inner) = display.strip_prefix(prefix) {
-            return (inner.to_string(), None, None);
-        }
-    }
-    if display.starts_with('{') && display.ends_with('}') {
-        let inner = &display[1..display.len() - 1];
-        for prefix in ["vtable(", "vtt(", "typeinfo name(", "typeinfo("] {
-            if let Some(rest) = inner.strip_prefix(prefix) {
-                if let Some(stripped) = rest.strip_suffix(')') {
-                    return (stripped.to_string(), None, None);
-                }
-            }
-        }
-        return (display.to_string(), None, None);
-    }
     match crate::analyze_cpp_like_signature(display) {
         Some((name, params_start, _signature_end)) => {
             let prefix = display[..params_start].trim_end();
@@ -1027,35 +1124,6 @@ fn classify_kind(
         };
     }
 
-    if matches!(language, Language::Cpp | Language::ObjCpp) {
-        // Itanium constructor-style prefixes survive any number of leading
-        // underscores (macOS `__Z`, Windows `___Z`).
-        let bare = sym.trim_start_matches('_');
-        let prefixed = bare.strip_prefix('Z').unwrap_or(bare);
-        if prefixed.starts_with("TV") || prefixed.starts_with("TT") || prefixed.starts_with("TC") {
-            return DemangledKind::VirtualTable;
-        }
-        if prefixed.starts_with("TI") || prefixed.starts_with("TS") {
-            return DemangledKind::TypeInfo;
-        }
-        if prefixed.starts_with("Th") || prefixed.starts_with("Tv") {
-            return DemangledKind::MethodThunk;
-        }
-        // Guard variables and reference temps of static storage.
-        if prefixed.starts_with("GV") || prefixed.starts_with("GR") {
-            return DemangledKind::StaticVariable;
-        }
-        if display.starts_with("{vtable(") || display.starts_with("{vtt(") {
-            return DemangledKind::VirtualTable;
-        }
-        if display.starts_with("{typeinfo") {
-            return DemangledKind::TypeInfo;
-        }
-        if display.starts_with("{virtual override thunk") || display.starts_with("{virtual thunk") {
-            return DemangledKind::MethodThunk;
-        }
-    }
-
     let rust = language == Language::Rust;
     if rust {
         // Only the path decides: a generic argument that names a closure or
@@ -1088,8 +1156,8 @@ fn classify_kind(
 
     if name.starts_with("__") || (namespace.is_empty() && name.starts_with('_')) {
         // Known limitation: this also matches deliberately underscore-prefixed
-        // C++ names (`__cxxabiv1::__class_type_info`); the vtable/typeinfo
-        // prefix checks above already handle the compiler-internal forms.
+        // C++ names (`__cxxabiv1::__class_type_info`); special names such as
+        // vtables and typeinfo never reach this check.
         return DemangledKind::Intrinsic;
     }
 

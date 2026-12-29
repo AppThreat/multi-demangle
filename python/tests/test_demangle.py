@@ -4,6 +4,29 @@ from concurrent.futures import ThreadPoolExecutor
 import multi_demangle
 import pytest
 
+
+@pytest.mark.parametrize(
+    "name,expected",
+    [
+        ("N3foo3barE", "foo::bar"),
+        ("*PKc", "char const*"),
+        (".?AVFoo@bar@@", "class bar::Foo"),
+        (".PEAVFoo@@", "class Foo *"),
+        ("3Foox", None),
+        (".?AVFoo@@junk", None),
+        ("", None),
+    ],
+)
+def test_demangle_type_name(name, expected):
+    assert multi_demangle.demangle_type_name(name) == expected
+
+
+def test_type_names_detection():
+    assert multi_demangle.detect_language(".?AUFoo@@") == "cpp"
+    assert multi_demangle.demangle_symbol(".?AUFoo@@") == "struct Foo"
+    assert multi_demangle.detect_language("3Foo") is None
+    assert multi_demangle.demangle_symbol("3Foo") == "3Foo"
+
 swift_test_cases = [
     (
         "$S8mangling12any_protocolyyypF",
