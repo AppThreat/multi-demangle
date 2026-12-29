@@ -413,6 +413,25 @@ tables, Mach-O binding/stub maps) with a handful of batch calls. Type stubs
 ship with the wheel (`multi_demangle.pyi`), so type checkers see the full API
 including the keyword-only `unique` parameter.
 
+`demangle_symbols_structured` and `classify_symbols` are the batch forms of
+`demangle_symbol_structured` and `classify_symbol`. They take any iterable of
+strings, keep the input order, release the GIL, and compute each distinct
+symbol once unless `unique=False` is passed:
+
+```
+>>> infos = multi_demangle.demangle_symbols_structured(["_ZN3foo3barEv", "libc.so.6"])
+>>> infos[0].name, infos[1]
+('bar', None)
+
+>>> [c["status"] for c in multi_demangle.classify_symbols(["_Z1hic", "libc.so.6"])]
+['mangled', 'unmangled']
+```
+
+Duplicate positions in a structured batch share one read-only `DemangledInfo`
+object. `classify_symbols` returns a separate dict for every position, so
+changing one does not change the others. As in the single call,
+`demangle_symbols_structured` rejects `normalize=True`.
+
 ### Language detection and symbol hygiene
 
 ```

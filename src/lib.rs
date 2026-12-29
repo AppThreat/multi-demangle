@@ -59,13 +59,14 @@
 //!
 //! For symbol tables and other bulk inputs, [`demangle_one`] and
 //! [`demangle_iter`] expose the per-symbol and deduplicating batch pipelines;
-//! the Python module mirrors them as `demangle_symbols`.
+//! the Python module mirrors them as `demangle_symbols` and offers the same
+//! batching as `demangle_symbols_structured` and `classify_symbols`.
 //!
 //! [`Demangle::demangle_structured`] goes one step further than the string
 //! APIs and extracts typed structure from the rendering — namespace path,
 //! leaf name, entity [`kind`](DemangledKind), generics, parameters, return
 //! type, and compiler hashes — as a [`DemangledInfo`]; the Python module
-//! mirrors it as `demangle_symbol_structured`.
+//! mirrors it as `demangle_symbol_structured` and `demangle_symbols_structured`.
 
 #![warn(missing_docs)]
 
@@ -1292,18 +1293,16 @@ where
 }
 
 /// Groups `symbols` into its distinct values, demangles each once, and
-/// returns the demangled uniques together with `assignment`, which maps every
-/// input position to the index of its unique result.
+/// returns the results for the uniques together with `assignment`, which maps
+/// every input position to the index of its unique result.
 ///
 /// The mapping lets callers share one instance of a result across all its
-/// duplicates (the Python module builds a single string object per unique
-/// symbol this way).
-fn demangle_unique_with<'a, F>(
-    symbols: &[&'a str],
-    demangle_fn: &F,
-) -> (Vec<Cow<'a, str>>, Vec<usize>)
+/// duplicates (the Python module builds a single object per unique symbol
+/// this way).
+fn demangle_unique_with<'a, R, F>(symbols: &[&'a str], demangle_fn: &F) -> (Vec<R>, Vec<usize>)
 where
-    F: Fn(&'a str) -> Cow<'a, str> + Sync,
+    R: Send,
+    F: Fn(&'a str) -> R + Sync,
 {
     let mut first_index: HashMap<&'a str, usize> = HashMap::with_capacity(symbols.len());
     let mut uniques: Vec<&'a str> = Vec::with_capacity(symbols.len());
@@ -1324,8 +1323,30 @@ where
     (demangle_many(&uniques, demangle_fn), assignment)
 }
 
-/// Core batch pipeline shared by [`demangle_iter`] and the Python
-/// `demangle_symbols`.
+/// Runs `demangle_fn` over a batch and returns the computed results together
+/// with `assignment`, which maps every input position to its result.
+///
+/// With `unique`, `demangle_fn` is called once per distinct symbol; otherwise
+/// it is called once per position and the assignment is the identity.
+fn demangle_assigned_with<'a, R, F>(
+    symbols: &[&'a str],
+    unique: bool,
+    demangle_fn: &F,
+) -> (Vec<R>, Vec<usize>)
+where
+    R: Send,
+    F: Fn(&'a str) -> R + Sync,
+{
+    if unique {
+        demangle_unique_with(symbols, demangle_fn)
+    } else {
+        let results = demangle_many(symbols, demangle_fn);
+        let assignment: Vec<usize> = (0..results.len()).collect();
+        (results, assignment)
+    }
+}
+
+/// Batch pipeline behind [`demangle_iter`].
 ///
 /// With `unique`, duplicate symbols are demangled once and their results are
 /// scattered back over every occurrence; otherwise every position is
@@ -1339,13 +1360,7 @@ fn demangle_batch_with<'a, F>(
 where
     F: Fn(&'a str) -> Cow<'a, str> + Sync,
 {
-    let (mut results, assignment) = if unique {
-        demangle_unique_with(symbols, &demangle_fn)
-    } else {
-        let results = demangle_many(symbols, &demangle_fn);
-        let assignment: Vec<usize> = (0..results.len()).collect();
-        (results, assignment)
-    };
+    let (mut results, assignment) = demangle_assigned_with(symbols, unique, &demangle_fn);
 
     // Scatter: every output position owns its string without re-demangling —
     // repeated occurrences clone the demangled value, and the last occurrence
@@ -1368,9 +1383,10 @@ where
 
 /// Demangles every symbol in `symbols`, sequentially or — with the `parallel`
 /// feature — on the rayon thread pool.
-fn demangle_many<'a, F>(symbols: &[&'a str], demangle_fn: &F) -> Vec<Cow<'a, str>>
+fn demangle_many<'a, R, F>(symbols: &[&'a str], demangle_fn: &F) -> Vec<R>
 where
-    F: Fn(&'a str) -> Cow<'a, str> + Sync,
+    R: Send,
+    F: Fn(&'a str) -> R + Sync,
 {
     #[cfg(feature = "parallel")]
     {
@@ -1592,7 +1608,12 @@ use pyo3::prelude::*;
 ///   return a `DemangledInfo` with namespace, name, kind, parameters,
 ///   return type, generics, and hash fields plus `to_dict()`; `None` when
 ///   the symbol is not mangled.
+/// - `demangle_symbols_structured(symbols, options=None, *, unique=True)`:
+///   the batch form of `demangle_symbol_structured`; duplicates share one
+///   immutable `DemangledInfo` object.
 /// - `classify_symbol(mangled)` — the classification dict without demangling.
+/// - `classify_symbols(symbols, *, unique=True)`: the batch form of
+///   `classify_symbol`; every position gets its own dict.
 /// - `detect_language(mangled)` — the short language name, or `None`.
 ///
 /// `demangle_symbol` and `demangle_symbols` take a keyword-only `language=`
@@ -1606,8 +1627,8 @@ use pyo3::prelude::*;
 mod multi_demangle {
     // Import necessary types from the parent `lib.rs` module
     use super::{
-        classify_symbol as classify_symbol_impl, demangle_as, demangle_many, demangle_one,
-        demangle_unique_with, detect_language as detect_language_impl, language_name,
+        classify_symbol as classify_symbol_impl, demangle_as, demangle_assigned_with, demangle_one,
+        detect_language as detect_language_impl, language_name,
         looks_mangled as looks_mangled_impl, normalize_or_borrow, Decoration, Demangle,
         DemangleOptions, DemangledInfo as StructuredInfo, Name, Normalizer, SymbolStatus,
     };
@@ -1786,6 +1807,26 @@ mod multi_demangle {
         }
     }
 
+    /// Copies the strings of a Python iterable into Rust, rejecting a bare
+    /// string. `function` names the caller in the error message.
+    fn collect_symbols(symbols: &Bound<'_, PyAny>, function: &str) -> PyResult<Vec<String>> {
+        // A bare string would iterate per character; reject it explicitly.
+        if symbols.is_instance_of::<PyString>() {
+            return Err(PyTypeError::new_err(format!(
+                "{function} expects a sequence of strings, not a single string"
+            )));
+        }
+        // Owned copies are required for soundness of releasing the GIL:
+        // borrowed string data could be freed by another thread mutating or
+        // exhausting the iterable while the GIL is released. The copy is a
+        // memcpy per symbol, trivial next to the demangling work.
+        let mut collected: Vec<String> = Vec::new();
+        for item in symbols.try_iter()? {
+            collected.push(item?.extract::<String>()?);
+        }
+        Ok(collected)
+    }
+
     /// Demangles a batch of symbols in a single call.
     ///
     /// Takes any iterable of strings (list, tuple, generator, `map` object,
@@ -1813,32 +1854,13 @@ mod multi_demangle {
         unique: bool,
         language: Option<&str>,
     ) -> PyResult<Bound<'py, PyList>> {
-        // A bare string would iterate per character; reject it explicitly.
-        if symbols.is_instance_of::<PyString>() {
-            return Err(PyTypeError::new_err(
-                "demangle_symbols expects a sequence of strings, not a single string",
-            ));
-        }
-        // Owned copies are required for soundness of the GIL release below:
-        // borrowed string data could be freed by another thread mutating or
-        // exhausting the iterable while the GIL is released. The copy is a
-        // memcpy per symbol, trivial next to the demangling work.
-        let mut collected: Vec<String> = Vec::new();
-        for item in symbols.try_iter()? {
-            collected.push(item?.extract::<String>()?);
-        }
+        let collected = collect_symbols(symbols, "demangle_symbols")?;
         let refs: Vec<&str> = collected.iter().map(String::as_str).collect();
         let (opts, normalize) = resolve_options(options);
         let normalizer = Normalizer::display();
         let (results, assignment) = py.detach(move || {
             let demangle_fn = |sym| demangle_py_one(sym, opts, normalize, &normalizer, language);
-            if unique {
-                demangle_unique_with(&refs, &demangle_fn)
-            } else {
-                let results = demangle_many(&refs, &demangle_fn);
-                let assignment: Vec<usize> = (0..results.len()).collect();
-                (results, assignment)
-            }
+            demangle_assigned_with(&refs, unique, &demangle_fn)
         });
 
         // One string object per distinct result; duplicate positions share it
@@ -1893,6 +1915,36 @@ mod multi_demangle {
         Ok(dict)
     }
 
+    /// Classifies a batch of symbols without demangling them.
+    ///
+    /// Takes any iterable of strings and returns one dict per input, in input
+    /// order, each equal to what `classify_symbol` returns for that symbol.
+    /// The GIL is released while classifying. With `unique=True` (the
+    /// default) every distinct symbol is classified once. Every position gets
+    /// its own dict, so changing one result does not affect its duplicates.
+    #[pyfunction]
+    #[pyo3(signature = (symbols, *, unique = true))]
+    fn classify_symbols<'py>(
+        py: Python<'py>,
+        symbols: &Bound<'py, PyAny>,
+        unique: bool,
+    ) -> PyResult<Bound<'py, PyList>> {
+        let collected = collect_symbols(symbols, "classify_symbols")?;
+        let refs: Vec<&str> = collected.iter().map(String::as_str).collect();
+        let (results, assignment) = py.detach(move || {
+            demangle_assigned_with(&refs, unique, &|sym| {
+                describe_status(&classify_symbol_impl(sym))
+            })
+        });
+        let list = PyList::empty(py);
+        for idx in assignment {
+            let dict = PyDict::new(py);
+            fill_description(&dict, &results[idx])?;
+            list.append(dict)?;
+        }
+        Ok(list)
+    }
+
     /// Demangles a symbol and returns rich classification information.
     ///
     /// The returned dict contains:
@@ -1932,11 +1984,16 @@ mod multi_demangle {
     /// Sets the `status`, `language`, and `decorations` items on `dict` from
     /// the classification of `mangled`.
     fn fill_classification(dict: &Bound<'_, PyDict>, mangled: &str) -> PyResult<()> {
-        let (status_name, language, decorations) = describe_status(&classify_symbol_impl(mangled));
+        fill_description(dict, &describe_status(&classify_symbol_impl(mangled)))
+    }
+
+    /// Sets the classification items on `dict` from a flattened description.
+    fn fill_description(dict: &Bound<'_, PyDict>, description: &SymbolDescription) -> PyResult<()> {
+        let (status_name, language, decorations) = description;
         dict.set_item("status", status_name)?;
         dict.set_item("language", language)?;
         let decoration_dicts = decorations
-            .into_iter()
+            .iter()
             .map(|(kind, value)| {
                 let item = PyDict::new(dict.py());
                 item.set_item("kind", kind)?;
@@ -1981,7 +2038,7 @@ mod multi_demangle {
 
     /// Python-visible structured demangling result with read-only getters
     /// and a `to_dict` serialization.
-    #[pyclass(name = "DemangledInfo")]
+    #[pyclass(name = "DemangledInfo", frozen)]
     struct PyDemangledInfo {
         info: StructuredInfo,
         language: Option<&'static str>,
@@ -2110,12 +2167,55 @@ mod multi_demangle {
                 "normalize is not supported by demangle_symbol_structured; use demangle_symbol for normalized string output",
             ));
         }
-        match Name::from(mangled).demangle_structured(opts) {
-            Some(info) => Ok(Some(PyDemangledInfo {
+        Ok(structured_one(mangled, opts))
+    }
+
+    /// One-symbol structured pipeline shared by the single and batch calls.
+    fn structured_one(mangled: &str, opts: DemangleOptions) -> Option<PyDemangledInfo> {
+        Name::from(mangled)
+            .demangle_structured(opts)
+            .map(|info| PyDemangledInfo {
                 info,
                 language: detect_language_impl(mangled),
-            })),
-            None => Ok(None),
+            })
+    }
+
+    /// Demangles a batch of symbols into structured fields in a single call.
+    ///
+    /// Takes any iterable of strings and returns a list in input order whose
+    /// items are what `demangle_symbol_structured` returns for each symbol:
+    /// a `DemangledInfo`, or `None` when the symbol is not mangled. The GIL is
+    /// released while demangling. With `unique=True` (the default) every
+    /// distinct symbol is demangled once and its duplicates share one
+    /// `DemangledInfo` object, which is immutable. As for the single call,
+    /// `normalize=True` is rejected.
+    #[pyfunction]
+    #[pyo3(signature = (symbols, options = None, *, unique = true))]
+    fn demangle_symbols_structured<'py>(
+        py: Python<'py>,
+        symbols: &Bound<'py, PyAny>,
+        options: Option<PyDemangleOptions>,
+        unique: bool,
+    ) -> PyResult<Bound<'py, PyList>> {
+        let (opts, normalize) = resolve_options(options);
+        if normalize {
+            return Err(PyValueError::new_err(
+                "normalize is not supported by demangle_symbols_structured; use demangle_symbols for normalized string output",
+            ));
         }
+        let collected = collect_symbols(symbols, "demangle_symbols_structured")?;
+        let refs: Vec<&str> = collected.iter().map(String::as_str).collect();
+        let (results, assignment) = py.detach(move || {
+            demangle_assigned_with(&refs, unique, &|sym| structured_one(sym, opts))
+        });
+        let shared = results
+            .into_iter()
+            .map(|result| result.map(|info| Py::new(py, info)).transpose())
+            .collect::<PyResult<Vec<Option<Py<PyDemangledInfo>>>>>()?;
+        let list = PyList::empty(py);
+        for idx in assignment {
+            list.append(shared[idx].as_ref().map(|info| info.clone_ref(py)))?;
+        }
+        Ok(list)
     }
 }
