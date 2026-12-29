@@ -8,8 +8,6 @@ version = "2.1.2"
 description = "A library to demangle symbols from various languages and compilers."
 readme = "README.md"
 license = "MIT"
-homepage = "https://github.com/AppThreat/multi-demangle"
-repository = "https://github.com/AppThreat/multi-demangle"
 keywords = ["demangler", "binary"]
 authors = [
     { name = "Team AppThreat", email = "cloud@appthreat.com" }
@@ -17,9 +15,21 @@ authors = [
 requires-python = ">=3.10"
 classifiers = [
     "Programming Language :: Rust",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
+    "Programming Language :: Python :: 3.15",
+    "Programming Language :: Python :: Free Threading :: 2 - Beta",
     "Programming Language :: Python :: Implementation :: CPython",
     "Programming Language :: Python :: Implementation :: PyPy",
 ]
+
+[project.urls]
+Homepage = "https://github.com/AppThreat/multi-demangle"
+Repository = "https://github.com/AppThreat/multi-demangle"
 
 [tool.maturin]
 python-source = "python"

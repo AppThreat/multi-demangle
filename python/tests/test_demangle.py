@@ -1,5 +1,8 @@
-import pytest
+import threading
+from concurrent.futures import ThreadPoolExecutor
+
 import multi_demangle
+import pytest
 
 swift_test_cases = [
     (
@@ -447,3 +450,27 @@ def test_language_parameter_forces_a_specific_backend():
         multi_demangle.demangle_symbol("_ZN3foo3barEv", language="rust")
         == "_ZN3foo3barEv"
     )
+
+
+def test_concurrent_demangling_matches_serial_results():
+    # On free-threaded builds these calls really overlap, including inside the
+    # vendored C++ Swift demangler.
+    symbols = [
+        "_ZN3foo3barEv",
+        "$s4main3fooyyF",
+        "?h@@YAXH@Z",
+        "_ZN3std2io4Read11read_to_end17hb85a0f6802e14499E",
+    ] * 50
+    expected = [multi_demangle.demangle_symbol(s) for s in symbols]
+    workers = 8
+    barrier = threading.Barrier(workers)
+
+    def run(_):
+        barrier.wait()
+        single = [multi_demangle.demangle_symbol(s) for s in symbols]
+        return single, multi_demangle.demangle_symbols(symbols, unique=False)
+
+    with ThreadPoolExecutor(workers) as pool:
+        for single, batch in pool.map(run, range(workers)):
+            assert single == expected
+            assert batch == expected
