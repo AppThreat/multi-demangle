@@ -1,0 +1,27 @@
+README.md
+  s_00bfb59b6c85a5::t_20248e3c2a4179 416-434
+python/multi_demangle/__init__.pyi
+  s_00bfb59b6c85a5::t_71602de0aaa57e 2,6,9,11,18,22,25,27
+python/multi_demangle/multi_demangle.pyi
+  s_00bfb59b6c85a5::t_af034d638a0c48 74-79,81-83
+python/tests/test_batch.py
+  s_00bfb59b6c85a5::t_aa989e63b18719 1-167
+src/lib.rs
+  s_00bfb59b6c85a5::t_06a513bbd49117 62-63,69,1296-1297,1300-1302,1304-1305,1326-1349,1363,1386,1388-1389,1611-1613,1615-1616,1630-1631,1810-1829,1857,1863,1918-1947,1987-1992,1996,2041,2170-2177,2180-2204,2206-2219
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "219d299b8961188d900917552766fd2bfaf5dcbc",
+  "prompts": {},
+  "sessions": {
+    "s_00bfb59b6c85a5": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "4eef9b03-3525-49a1-9df8-8548843708b3",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Team AppThreat <cloud@appthreat.com>"
+    }
+  }
+}
