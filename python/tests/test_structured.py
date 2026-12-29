@@ -78,6 +78,21 @@ def test_cpp_vtable_kind():
     assert d["name"] == "__class_type_info"
 
 
+@pytest.mark.parametrize(
+    "symbol,kind,namespace,name",
+    [
+        ("_ZTS3Foo", "type_info", [], "Foo"),
+        ("_ZTTN2ns3FooE", "virtual_table", ["ns"], "Foo"),
+        ("_ZThn8_N3foo3barEv", "method_thunk", ["foo"], "bar"),
+        ("_ZGRN3foo1xE_", "static_variable", ["foo"], "x"),
+        (".?AVFoo@bar@@", "type_info", ["bar"], "Foo"),
+    ],
+)
+def test_cpp_special_names(symbol, kind, namespace, name):
+    d = _dict(symbol)
+    assert (d["kind"], d["namespace"], d["name"]) == (kind, namespace, name)
+
+
 def test_swift_generic_method():
     d = _dict("$s8mangling12GenericUnionO3FooyACyxGSicAEmlF")
     assert d["language"] == "swift"

@@ -721,11 +721,12 @@ fn is_except_table_symbol(symbol: &str) -> bool {
     symbol.starts_with("GCC_except_table")
 }
 
-/// MSVC-decorated symbols always begin with `?` (plain) or `@?` (import
-/// thunks); their `@` and `?` characters are never suffix material. Checking
-/// the prefix is both tighter and cheaper than scanning the whole name.
+/// MSVC-decorated symbols always begin with `?` (plain), `@?` (import
+/// thunks), or `.?A` (type descriptor names); their `@` and `?` characters are
+/// never suffix material. Checking the prefix is both tighter and cheaper than
+/// scanning the whole name.
 fn is_msvc_prefixed(symbol: &str) -> bool {
-    symbol.starts_with('?') || symbol.starts_with("@?")
+    crate::is_maybe_msvc(symbol)
 }
 
 /// Byte length of the outermost import pointer prefix, if any.

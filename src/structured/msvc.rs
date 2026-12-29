@@ -215,6 +215,11 @@ fn find_delimited(text: &str, needle: &str) -> Option<usize> {
             found = Some(start);
         }
         search_from = start + needle.len().max(1);
+        // An empty name steps one byte at a time, which can land inside a
+        // character.
+        while !text.is_char_boundary(search_from) && search_from < text.len() {
+            search_from += 1;
+        }
         if search_from >= text.len() {
             break;
         }

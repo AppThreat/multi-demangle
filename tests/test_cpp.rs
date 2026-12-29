@@ -76,6 +76,34 @@ fn test_deep_recursion() {
     });
 }
 
+/// Itanium special names, spelled as GNU `c++filt` and LLVM print them.
+#[test]
+fn test_demangle_cpp_special_names() {
+    assert_demangle!(Language::Cpp, DemangleOptions::complete(), {
+        "_ZTV3Foo" => "vtable for Foo",
+        "_ZTT3Foo" => "VTT for Foo",
+        "_ZTC1D0_1B" => "construction vtable for B-in-D",
+        "_ZThn8_N3foo3barEv" => "non-virtual thunk to foo::bar()",
+        "_ZTv0_n24_N3foo3barEv" => "virtual thunk to foo::bar()",
+        "_ZTch0_h8_N3foo5cloneEv" => "covariant return thunk to foo::clone()",
+    });
+}
+
+/// C++20 and C++23 manglings as produced by `clang++ -std=c++2b`. Like
+/// `llvm-cxxfilt`, `cpp_demangle` accepts requires-clauses; it leaves them out
+/// of the output.
+#[test]
+fn test_demangle_cpp20_and_cpp23() {
+    assert_demangle!(Language::Cpp, DemangleOptions::complete(), {
+        // Requires-clause in the template head, then a trailing one.
+        "__Z3reqIiQ1CIT_EEvS0_" => "void req<int>(int)",
+        "__Z2trIiEvT_Q1CIS0_E" => "void tr<int>(int)",
+        "_ZN1AawEv" => "A::operator co_await()",
+        // Explicit object parameter ("deducing this").
+        "__ZNH1A3fooIS_EEiOT_" => "int A::foo<A>(this A&&)",
+    });
+}
+
 // See https://github.com/getsentry/symbolic/issues/477
 #[test]
 fn test_broken_recursion() {

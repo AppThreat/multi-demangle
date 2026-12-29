@@ -84,12 +84,14 @@ mod fortran;
 mod hygiene;
 mod kotlin_native;
 mod structured;
+mod type_names;
 
 pub use hygiene::{
     classify_symbol, detect_language, is_scala_native_symbol, language_name, looks_mangled,
     normalize_symbol, Decoration, Normalizer, SymbolStatus,
 };
 pub use structured::{DemangledInfo, DemangledKind};
+pub use type_names::demangle_type_name;
 
 // Feature flags forwarded over FFI to the vendored Swift demangler in `src/swiftdemangle.cpp`.
 // The values must stay in sync with the `SYMBOLIC_SWIFT_FEATURE_*` defines in that file.
@@ -252,9 +254,17 @@ fn is_maybe_cpp(ident: &str) -> bool {
         || ident.starts_with("____Z")
 }
 
-/// Detects symbols mangled by the Microsoft Visual C++ name mangling scheme.
+/// Detects symbols mangled by the Microsoft Visual C++ name mangling scheme,
+/// including the type descriptor names (`.?AV...`) of its run-time type
+/// information.
 fn is_maybe_msvc(ident: &str) -> bool {
-    ident.starts_with('?') || ident.starts_with("@?")
+    ident.starts_with('?') || ident.starts_with("@?") || is_msvc_type_descriptor(ident)
+}
+
+/// Detects MSVC RTTI type descriptor names of classes, structs, unions, and
+/// enums.
+pub(crate) fn is_msvc_type_descriptor(ident: &str) -> bool {
+    ident.starts_with(".?A")
 }
 
 /// An MD5 mangled name consists of the prefix "??@", 32 hex digits,
@@ -314,6 +324,10 @@ fn is_maybe_swift(_ident: &str) -> bool {
 #[cfg(feature = "msvc")]
 fn try_demangle_msvc(ident: &str, opts: DemangleOptions) -> Option<String> {
     use msvc_demangler::DemangleFlags as MsvcFlags;
+
+    if is_msvc_type_descriptor(ident) {
+        return type_names::demangle_msvc_type_name(ident, opts);
+    }
 
     // the flags are bitflags
     let mut flags = MsvcFlags::COMPLETE
@@ -1599,6 +1613,7 @@ use pyo3::prelude::*;
 /// that skips detection and demangles as that language. It is the only way
 /// to reach Ada and Fortran, whose manglings are flat identifier shapes that
 /// describe ordinary C symbols just as well and so are never auto-detected.
+/// - `demangle_type_name(name)`: a C++ RTTI type name, or `None`.
 /// - `looks_mangled(mangled)` — cheap prefix-based mangling check.
 /// - `normalize_symbol(mangled, normalizer=None)` — apply hygiene passes.
 #[cfg(feature = "extension-module")]
@@ -1607,7 +1622,8 @@ mod multi_demangle {
     // Import necessary types from the parent `lib.rs` module
     use super::{
         classify_symbol as classify_symbol_impl, demangle_as, demangle_many, demangle_one,
-        demangle_unique_with, detect_language as detect_language_impl, language_name,
+        demangle_type_name as demangle_type_name_impl, demangle_unique_with,
+        detect_language as detect_language_impl, language_name,
         looks_mangled as looks_mangled_impl, normalize_or_borrow, Decoration, Demangle,
         DemangleOptions, DemangledInfo as StructuredInfo, Name, Normalizer, SymbolStatus,
     };
@@ -1852,6 +1868,18 @@ mod multi_demangle {
             list.append(shared[idx].clone_ref(py))?;
         }
         Ok(list)
+    }
+
+    /// Demangles the name of a C++ type as stored in run-time type
+    /// information, or returns `None` when the input is not exactly one type.
+    ///
+    /// Accepts Itanium typeinfo name strings (`N3foo3barE`, `PKc`, with an
+    /// optional leading `*`) and MSVC type descriptor names (`.?AVFoo@@`).
+    /// Short words are valid Itanium encodings (`i` is `int`), so only pass
+    /// strings that are known to name types.
+    #[pyfunction]
+    fn demangle_type_name(name: &str) -> Option<String> {
+        demangle_type_name_impl(name)
     }
 
     /// Detects the language of a mangled symbol.

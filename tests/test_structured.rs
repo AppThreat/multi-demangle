@@ -272,20 +272,79 @@ fn cpp_vtable_typeinfo_and_thunks() {
 
     let thunk = structured("_ZThn8_N3foo3barEv");
     assert_eq!(thunk.kind, DemangledKind::MethodThunk);
-    // Known limitation: without a reachable Itanium AST the thunk's target
-    // identity is not extracted — the name stays the full brace rendering
-    // ({virtual override thunk(...)}), only the kind is classified.
-    assert_eq!(
-        thunk.name,
-        "{virtual override thunk({offset(-8)}, foo::bar())}"
-    );
+    assert_eq!(thunk.display, "non-virtual thunk to foo::bar()");
+    assert_eq!(thunk.namespace, ["foo"]);
+    assert_eq!(thunk.name, "bar");
+    assert_eq!(thunk.parameters, Some(Vec::new()));
 
-    // Typeinfo symbols do not demangle in this cpp_demangle version, so the
-    // structured API declines them just like `demangle` does.
+    // The length prefix overruns the symbol, so this is not a valid name.
     assert_eq!(
         Name::from("_ZTI4Foo").demangle_structured(DemangleOptions::complete()),
         None
     );
+}
+
+#[test]
+fn cpp_special_names_describe_the_entity() {
+    use DemangledKind::{Function, MethodThunk, StaticVariable, TypeInfo, VirtualTable};
+
+    let cases: &[(&str, DemangledKind, &[&str], &str)] = &[
+        ("_ZTVN2ns3FooE", VirtualTable, &["ns"], "Foo"),
+        ("_ZTTN2ns3FooE", VirtualTable, &["ns"], "Foo"),
+        // Construction vtable for B-in-D.
+        ("_ZTC1D0_1B", VirtualTable, &[], "B"),
+        ("_ZTI3Foo", TypeInfo, &[], "Foo"),
+        ("_ZTS3Foo", TypeInfo, &[], "Foo"),
+        ("__ZTSN2ns3FooE", TypeInfo, &["ns"], "Foo"),
+        ("_ZTIPKc", TypeInfo, &[], "char const*"),
+        ("_ZTIM3Fooi", TypeInfo, &[], "int Foo::*"),
+        ("_ZThn8_N3foo3barEv", MethodThunk, &["foo"], "bar"),
+        ("_ZTv0_n24_N3foo3barEv", MethodThunk, &["foo"], "bar"),
+        ("_ZTch0_h8_N3foo5cloneEv", MethodThunk, &["foo"], "clone"),
+        ("_ZThn8_N3foo3barEv.cold", MethodThunk, &["foo"], "bar"),
+        ("_ZGVZ3foovE1x", StaticVariable, &["foo()"], "x"),
+        ("_ZGRN3foo1xE_", StaticVariable, &["foo"], "x"),
+        ("_ZGRN3foo1xE0_", StaticVariable, &["foo"], "x"),
+        ("_ZTHN3Foo1xE", Function, &["Foo"], "x"),
+        ("_ZTWN3Foo1xE", Function, &["Foo"], "x"),
+    ];
+    for (symbol, kind, namespace, name) in cases {
+        for options in [DemangleOptions::complete(), DemangleOptions::name_only()] {
+            let info = Name::from(*symbol)
+                .demangle_structured(options)
+                .expect("structured demangling succeeds");
+            assert_eq!(info.kind, *kind, "{symbol}");
+            assert_eq!(info.namespace, *namespace, "{symbol}");
+            assert_eq!(info.name, *name, "{symbol}");
+        }
+    }
+
+    let templated = structured("_ZTSN2ns3BarIiEE");
+    assert_eq!(templated.name, "Bar");
+    assert_eq!(templated.template_args, Some(vec!["int".to_string()]));
+
+    let thunk = structured("_ZThn8_N3foo3barIiEEvv");
+    assert_eq!(thunk.name, "bar");
+    assert_eq!(thunk.return_type.as_deref(), Some("void"));
+}
+
+#[test]
+#[cfg(feature = "msvc")]
+fn msvc_empty_name_beside_multibyte_text_does_not_panic() {
+    Name::from("?@é@@3PEAHA").demangle_structured(DemangleOptions::complete());
+}
+
+#[test]
+#[cfg(feature = "msvc")]
+fn msvc_type_descriptor_name() {
+    let info = structured(".?AV?$vec@H@std@@");
+    assert_eq!(info.kind, DemangledKind::TypeInfo);
+    assert_eq!(info.display, "class std::vec<int>");
+    assert_eq!(info.simple, "std::vec<int>");
+    assert_eq!(info.namespace, ["std"]);
+    assert_eq!(info.name, "vec");
+    assert_eq!(info.template_args, Some(vec!["int".to_string()]));
+    assert_eq!(info.parameters, None);
 }
 
 #[test]

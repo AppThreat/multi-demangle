@@ -36,4 +36,7 @@ fuzz_target!(|data: &[u8]| {
         }
         let _ = name.try_demangle(opts);
     }
+    if let Some(demangled) = multi_demangle::demangle_type_name(s) {
+        assert!(demangled.len() <= OUTPUT_BOUND, "oversized type name: {s:?}");
+    }
 });
