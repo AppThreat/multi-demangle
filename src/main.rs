@@ -21,8 +21,8 @@ use std::sync::LazyLock;
 
 use clap::{CommandFactory, FromArgMatches, Parser, ValueEnum};
 use multi_demangle::{
-    classify_symbol, language_name, Decoration, Demangle, DemangleOptions, DemangledInfo,
-    Normalizer, SymbolStatus,
+    canonical_name, classify_symbol, language_name, Decoration, Demangle, DemangleOptions,
+    DemangledInfo, Normalizer, SymbolStatus,
 };
 use symbolic_common::{Language, Name, NameMangling};
 
@@ -75,6 +75,14 @@ struct Cli {
     /// changed.
     #[arg(short = 's', long)]
     structured: bool,
+
+    /// Print the canonical name of each symbol (the path without generics,
+    /// parameters, or hashes) for matching source call graphs against
+    /// binaries. Symbols with no canonical name pass through unchanged.
+    #[arg(long, conflicts_with_all = [
+        "structured", "language", "normalize", "name_only", "no_parameters", "no_return_type",
+    ])]
+    canonical: bool,
 
     /// List the supported languages and the backends enabled in this build.
     #[arg(long)]
@@ -170,6 +178,7 @@ enum ColorWhen {
 /// The demangling settings shared by both input modes.
 struct Pipeline {
     opts: DemangleOptions,
+    canonical: bool,
     language: Option<LanguageArg>,
     normalizer: Option<Normalizer>,
 }
@@ -180,6 +189,12 @@ impl Pipeline {
     /// Native fallback accepts already-readable strings unchanged) goes to
     /// the normalize fallback.
     fn run<'a>(&self, sym: &'a str) -> Cow<'a, str> {
+        if self.canonical {
+            return match canonical_name(sym) {
+                Some(name) if name != sym => Cow::Owned(name),
+                _ => Cow::Borrowed(sym),
+            };
+        }
         match self.demangle_owned(sym) {
             Some(demangled) if demangled != sym => Cow::Owned(demangled),
             _ => self.normalize_fallback(sym),
@@ -694,6 +709,7 @@ fn main() -> ExitCode {
     let renderer = Renderer {
         pipeline: Pipeline {
             opts: demangle_options(&cli),
+            canonical: cli.canonical,
             language: cli.language,
             normalizer: cli.normalize.then(Normalizer::matching),
         },
@@ -726,6 +742,7 @@ mod tests {
     fn test_pipeline_demangles_and_falls_back() {
         let pipeline = Pipeline {
             opts: DemangleOptions::complete(),
+            canonical: false,
             language: None,
             normalizer: None,
         };
@@ -740,6 +757,7 @@ mod tests {
     fn test_pipeline_normalize_fallback() {
         let pipeline = Pipeline {
             opts: DemangleOptions::complete(),
+            canonical: false,
             language: None,
             normalizer: Some(Normalizer::matching()),
         };
@@ -763,6 +781,7 @@ mod tests {
     fn test_pipeline_forced_language() {
         let pipeline = Pipeline {
             opts: DemangleOptions::complete(),
+            canonical: false,
             language: Some(LanguageArg::Swift),
             normalizer: None,
         };

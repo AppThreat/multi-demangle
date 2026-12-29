@@ -79,12 +79,14 @@ use std::os::raw::{c_char, c_int};
 use symbolic_common::{Language, Name, NameMangling};
 
 mod ada;
+mod canonical;
 mod dlang;
 mod fortran;
 mod hygiene;
 mod kotlin_native;
-mod structured;
+pub(crate) mod structured;
 
+pub use canonical::canonical_name;
 pub use hygiene::{
     classify_symbol, detect_language, is_scala_native_symbol, language_name, looks_mangled,
     normalize_symbol, Decoration, Normalizer, SymbolStatus,
@@ -1594,6 +1596,8 @@ use pyo3::prelude::*;
 ///   the symbol is not mangled.
 /// - `classify_symbol(mangled)` — the classification dict without demangling.
 /// - `detect_language(mangled)` — the short language name, or `None`.
+/// - `canonical_name(symbol)`: the name used to match source call graphs
+///   against binaries, or `None`.
 ///
 /// `demangle_symbol` and `demangle_symbols` take a keyword-only `language=`
 /// that skips detection and demangles as that language. It is the only way
@@ -1606,8 +1610,9 @@ use pyo3::prelude::*;
 mod multi_demangle {
     // Import necessary types from the parent `lib.rs` module
     use super::{
-        classify_symbol as classify_symbol_impl, demangle_as, demangle_many, demangle_one,
-        demangle_unique_with, detect_language as detect_language_impl, language_name,
+        canonical_name as canonical_name_impl, classify_symbol as classify_symbol_impl,
+        demangle_as, demangle_many, demangle_one, demangle_unique_with,
+        detect_language as detect_language_impl, language_name,
         looks_mangled as looks_mangled_impl, normalize_or_borrow, Decoration, Demangle,
         DemangleOptions, DemangledInfo as StructuredInfo, Name, Normalizer, SymbolStatus,
     };
@@ -1861,6 +1866,15 @@ mod multi_demangle {
     #[pyfunction]
     fn detect_language(mangled: &str) -> Option<&'static str> {
         detect_language_impl(mangled)
+    }
+
+    /// Returns the canonical name of a mangled symbol or demangled path, the
+    /// `crate::module::Type::method` form without generics, parameters, or
+    /// hashes used to match source call graphs against binaries, or `None`
+    /// when nothing usable remains.
+    #[pyfunction]
+    fn canonical_name(symbol: &str) -> Option<String> {
+        canonical_name_impl(symbol)
     }
 
     /// Cheaply checks whether a symbol looks mangled in any known scheme.

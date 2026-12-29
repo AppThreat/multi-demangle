@@ -402,3 +402,24 @@ fn corpus_cpp_symbol_demangles_via_cli() {
         out.stdout
     );
 }
+
+#[test]
+fn canonical_flag_prints_canonical_names() {
+    let out = run(
+        &[
+            "--canonical",
+            "_ZN3std2io4Read11read_to_end17hb85a0f6802e14499E",
+            "_Z1hic@GLIBC_2.2.5",
+            "libc.so.6",
+        ],
+        None,
+    );
+    assert_eq!(out.status, 0);
+    assert_eq!(out.stdout, "std::io::Read::read_to_end\nh\nlibc.so.6\n");
+
+    let out = run(&["--canonical"], Some("0001 T _ZN3foo3barEv\n"));
+    assert_eq!(out.stdout, "0001 T foo::bar\n");
+
+    let out = run(&["--canonical", "--structured", "x"], None);
+    assert_ne!(out.status, 0);
+}

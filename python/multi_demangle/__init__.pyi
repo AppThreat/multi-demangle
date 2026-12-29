@@ -1,6 +1,7 @@
 from .multi_demangle import (
     DemangleOptions,
     Normalizer,
+    canonical_name,
     classify_symbol,
     demangle_symbol,
     demangle_symbol_ex,
@@ -13,6 +14,7 @@ from .multi_demangle import (
 __all__ = [
     "DemangleOptions",
     "Normalizer",
+    "canonical_name",
     "classify_symbol",
     "demangle_symbol",
     "demangle_symbol_ex",

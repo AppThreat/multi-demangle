@@ -469,6 +469,34 @@ getters (`display`, `simple`, `namespace`, `name`, `kind`, `parameters`,
 `class_method` for ObjC) plus `to_dict()` for JSON serialization. It returns
 `None` for symbols that are not mangled in any known scheme.
 
+For Rust v0 symbols of generic items, the turbofish joins the component it
+applies to, so `<alloc::vec::Vec<u8>>::extend_trusted::<F>` has the namespace
+`alloc`, `vec`, `Vec<u8>`, the name `extend_trusted`, and the template
+arguments `u8` and `F`.
+
+### Canonical names
+
+`canonical_name` (the same name in Rust and Python) reduces a mangled symbol or
+a demangled path to a form that matches the same function between a source call
+graph and a binary:
+
+```
+>>> multi_demangle.canonical_name("<alloc::vec::Vec<u8> as core::ops::drop::Drop>::drop")
+'alloc::vec::Vec::drop'
+>>> multi_demangle.canonical_name("a::f::<u32>::{closure#0}")
+'a::f::{{closure}}'
+>>> multi_demangle.canonical_name("std::operator<< <char>(std::ostream&, char)")
+'std::operator<<'
+```
+
+Generic arguments, lifetimes, reference and mutability markers, compiler hashes,
+and clone suffixes are removed, a trait or impl qualifier is reduced to the
+implementing type, and legacy and v0 closures are both spelled `{{closure}}`.
+C++ names also lose their parameter lists, return types, and ABI tags, while
+operator names stay intact. Linker decorations such as `@plt` and ELF versions
+are removed when they block demangling. The result is `None` when nothing
+usable remains, for example for a vtable or typeinfo symbol.
+
 ## CLI
 
 A `c++filt`-style command line tool ships with the crate. Install it with a
@@ -509,6 +537,7 @@ Options:
 | `-l, --language <LANG>`                | force a backend instead of auto-detecting (`cpp`, `rust`, `swift`, `objc`, `objcpp`, `d`, `fortran`, `kotlin-native`, `ada`, `scala-native`); **required** for `ada` and `fortran`, which are never auto-detected                     |
 | `--normalize`                          | apply the symbol hygiene passes (`__imp_`, `@plt`, ELF versions, Rust hash suffixes and `$`-escapes, `.llvm.` clone suffixes, pseudo-symbols) to symbols that cannot be demangled, then demangle the cleaned symbol when it succeeds |
 | `-s, --structured`                     | print one JSON record per symbol with its status, language, linker decorations, and the structured fields (name, namespace, kind, parameters, return type, generics, hash)                                                           |
+| `--canonical`                          | print the canonical name of each symbol (see [Canonical names](#canonical-names)); symbols without one pass through unchanged                                                                                                        |
 | `--list-languages`                     | print the supported languages and the backends enabled in this build                                                                                                                                                                 |
 | `--color=auto/always/never`            | colorize successfully demangled output (auto is the default)                                                                                                                                                                         |
 
