@@ -654,3 +654,138 @@ fn simple_is_always_name_only() {
     // With name-only options the display itself is the simple rendering.
     assert_eq!(name_only.display, name_only.simple);
 }
+
+// --- Rust v0: turbofish, qualified self types, closures, and glue ---
+
+/// Checks the identity fields of a structured view.
+fn check(symbol: &str, namespace: &[&str], name: &str, kind: DemangledKind) {
+    let info = structured(symbol);
+    assert_eq!(info.namespace, namespace, "{symbol}");
+    assert_eq!(info.name, name, "{symbol}");
+    assert_eq!(info.kind, kind, "{symbol}");
+}
+
+#[test]
+fn rust_v0_generic_method() {
+    let info = structured("__RINvMsk_NtCsknDr5v74dwp_5alloc3vecINtB6_3VechE14extend_trustedINtNtNtNtCsaHfKWZq67oM_4core4iter8adapters3map3MapINtNtNtB17_3ops5range5RangehENCNvCshzMH9ZJLpRX_1r5apply0EEB2j_");
+    assert_eq!(info.namespace, ["alloc", "vec", "Vec<u8>"]);
+    assert_eq!(info.name, "extend_trusted");
+    assert_eq!(info.kind, DemangledKind::Method);
+    assert!(info.is_generic);
+    assert_eq!(
+        info.template_args,
+        Some(vec![
+            "u8".to_string(),
+            "core::iter::adapters::map::Map<core::ops::range::Range<u8>, r::apply::{closure#0}>"
+                .to_string(),
+        ])
+    );
+}
+
+#[test]
+fn rust_v0_drop_glue() {
+    let info = structured("__RINvNtCsaHfKWZq67oM_4core3ptr9drop_glueNtNtNtCsknDr5v74dwp_5alloc3vec15set_len_on_drop12SetLenOnDropECshzMH9ZJLpRX_1r");
+    assert_eq!(info.namespace, ["core", "ptr"]);
+    assert_eq!(info.name, "drop_glue");
+    assert_eq!(info.kind, DemangledKind::Glue);
+    assert!(info.is_generic);
+
+    check(
+        "__RINvNtCsaHfKWZq67oM_4core3ptr9drop_glueINtNtCsknDr5v74dwp_5alloc3vec3VecNtCs9DbOb13bQKr_1s1DEEB1a_",
+        &["core", "ptr"],
+        "drop_glue",
+        DemangledKind::Glue,
+    );
+}
+
+#[test]
+fn rust_v0_generic_functions() {
+    let info = structured("__RINvCs9DbOb13bQKr_1s3cg2Kb1_Kln3_Kc78_EB2_");
+    assert_eq!(info.namespace, ["s"]);
+    assert_eq!(info.name, "cg2");
+    assert_eq!(info.kind, DemangledKind::Function);
+    assert_eq!(
+        info.template_args,
+        Some(vec![
+            "true".to_string(),
+            "-3".to_string(),
+            "'x'".to_string()
+        ])
+    );
+
+    // The `->` of a function pointer argument closes no bracket.
+    let info = structured("__RINvCs9DbOb13bQKr_1s3genFhEhEB2_");
+    assert_eq!(info.name, "gen");
+    assert_eq!(info.template_args, Some(vec!["fn(u8) -> u8".to_string()]));
+    assert_eq!(info.return_type, None);
+}
+
+#[test]
+fn rust_v0_self_types() {
+    use DemangledKind::Method;
+    check(
+        "__RINvMsa_Cs9DbOb13bQKr_1sINtB6_1WhE2wmtEB6_",
+        &["s", "W<u8>"],
+        "wm",
+        Method,
+    );
+    check(
+        "__RNvMs9_Cs9DbOb13bQKr_1sINtB5_1CKj3_E2cmB5_",
+        &["s", "C<3>"],
+        "cm",
+        Method,
+    );
+    check(
+        "__RNvXs1_Cs9DbOb13bQKr_1sQNtB5_1SNtB5_2Tr1m",
+        &["s", "S"],
+        "m",
+        Method,
+    );
+    check(
+        "__RNvXs4_Cs9DbOb13bQKr_1sFhEhNtB5_2Tr1m",
+        &["fn(u8) -> u8"],
+        "m",
+        Method,
+    );
+    check(
+        "__RNvXs5_Cs9DbOb13bQKr_1sDINtB5_2GthEEL_NtB5_2Tr1m",
+        &["s", "Gt<u8>"],
+        "m",
+        Method,
+    );
+    check(
+        "__RNvXs6_Cs9DbOb13bQKr_1sShNtB5_2Tr1m",
+        &["[u8]"],
+        "m",
+        Method,
+    );
+    check(
+        "__RNvXs7_Cs9DbOb13bQKr_1smNtB5_2Tr1m",
+        &["u32"],
+        "m",
+        Method,
+    );
+}
+
+#[test]
+fn rust_v0_closures_and_shims() {
+    use DemangledKind::{Closure, Glue};
+    check(
+        "__RNCINvCs9DbOb13bQKr_1s5outermE0B4_",
+        &["s", "outer<u32>"],
+        "{closure#0}",
+        Closure,
+    );
+    check(
+        "__RNCNCINvMsa_Cs9DbOb13bQKr_1sINtBa_1WhE2wmtE00Ba_",
+        &["s", "W<u8>", "wm<u16>", "{closure#0}"],
+        "{closure#0}",
+        Closure,
+    );
+    check(
+        "__RNSNvYNCNvCs9DbOb13bQKr_1s7use_alls0_0INtNtNtCsaHfKWZq67oM_4core3ops8function6FnOnceThEE9call_once6vtableB8_",
+        &["s", "use_all", "{closure#2}", "call_once"],
+        "{shim:vtable#0}",
+        Glue,
+    );
+}

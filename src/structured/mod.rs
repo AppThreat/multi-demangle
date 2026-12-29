@@ -31,6 +31,7 @@
 //! # }
 //! ```
 
+use std::borrow::Cow;
 use std::fmt::Display;
 
 #[cfg(feature = "msvc")]
@@ -57,11 +58,14 @@ pub struct DemangledInfo {
     /// Name-only rendering.
     pub simple: String,
     /// Namespace/module/class path, outermost first. Components keep their
-    /// generic arguments as rendered (`"Vec<u8>"`); `<Type as Trait>::` and
-    /// `<impl Trait for Type>::` prefixes are reduced to the implementing
-    /// type, and the original rendering stays available in `display`.
+    /// generic arguments as rendered (`"Vec<u8>"`), and a Rust v0 turbofish
+    /// (`outer::<u32>`) joins the component it applies to (`"outer<u32>"`).
+    /// `<Type as Trait>::` and `<impl Trait for Type>::` prefixes are reduced
+    /// to the implementing type, and the original rendering stays available
+    /// in `display`.
     pub namespace: Vec<String>,
-    /// Leaf name: function/method name, or the selector for ObjC.
+    /// Leaf name: function/method name, or the selector for ObjC. Never
+    /// empty for a demangled Rust symbol.
     pub name: String,
     /// What kind of entity the symbol denotes.
     pub kind: DemangledKind,
@@ -251,14 +255,25 @@ pub(crate) fn demangle_structured(name: &Name<'_>, opts: DemangleOptions) -> Opt
     }
     let (path, mut parameters, mut return_type) = match language {
         Language::Cpp | Language::ObjCpp => split_cpp_signature(display_for_split),
+        // Neither Rust scheme encodes a signature, so parentheses in a Rust
+        // rendering always belong to a type in the path.
+        Language::Rust => (display.clone(), None, None),
         _ => split_generic_signature(&display),
     };
     let separator = match language {
         Language::Cpp | Language::ObjCpp | Language::Rust => "::",
         _ => ".",
     };
-    let (mut namespace, mut leaf_name, template_args) = parse_path(&path, separator);
-    let mut kind = classify_kind(sym, language, &display, &namespace, &leaf_name);
+    let ParsedPath {
+        mut namespace,
+        name: mut leaf_name,
+        template_args,
+        is_member,
+    } = parse_path(&path, separator, language);
+    if leaf_name.is_empty() {
+        leaf_name = sym.to_string();
+    }
+    let mut kind = classify_kind(sym, language, &display, &namespace, &leaf_name, is_member);
     let mut is_generic = template_args.is_some();
 
     // Phase 2: where a backend exposes its parse tree, the AST's kind and
@@ -540,18 +555,42 @@ fn split_generic_signature(display: &str) -> (String, Option<Vec<String>>, Optio
     (display.to_string(), None, None)
 }
 
+/// The pieces [`parse_path`] reads out of a rendered path.
+struct ParsedPath {
+    namespace: Vec<String>,
+    name: String,
+    template_args: Option<Vec<String>>,
+    /// Whether a Rust rendering names the leaf directly on a qualified-self
+    /// type (`<u32 as Trait>::m`), which makes it a method whatever the type
+    /// is called.
+    is_member: bool,
+}
+
+/// The number of nested qualified-self prefixes (`<<<T as A>::B as C>::D`)
+/// that are unwrapped. Real symbols use a handful; the bound keeps the work
+/// linear on hostile input.
+pub(crate) const MAX_QUALIFIED_SELF_DEPTH: usize = 32;
+
 /// Splits `path` into namespace components and the leaf name at top-level
 /// occurrences of `sep` (never inside `<...>` or `(...)`), capturing the
 /// generic argument groups of each component. A leading `<Type as Trait>::`
 /// or `<impl Trait for Type>::` group is reduced to the implementing type
 /// first, mirroring the consumer's canonicalization.
-fn parse_path(path: &str, sep: &str) -> (Vec<String>, String, Option<Vec<String>>) {
+fn parse_path(path: &str, sep: &str, language: Language) -> ParsedPath {
+    let (mut components, is_member) = if language == Language::Rust {
+        rust_components(path)
+    } else {
+        let reduced = reduce_qualified_self(path);
+        let components = split_top_level(&reduced, sep)
+            .into_iter()
+            .filter(|c| !c.is_empty())
+            .map(str::to_string)
+            .collect();
+        (components, false)
+    };
+
     let mut template_args: Option<Vec<String>> = None;
-    let mut components = Vec::new();
-    for component in split_top_level(&reduce_qualified_self(path), sep) {
-        if component.is_empty() {
-            continue;
-        }
+    for component in &components {
         // Namespace components keep their generic arguments as rendered
         // (`Vec<u8>`); the leaf name below is bare, and the argument groups
         // are collected into `template_args`. Unreduced `<...>` groups
@@ -561,26 +600,124 @@ fn parse_path(path: &str, sep: &str) -> (Vec<String>, String, Option<Vec<String>
                 template_args.get_or_insert_with(Vec::new).extend(args);
             }
         }
-        components.push(component.to_string());
     }
 
-    let Some((leaf, namespace)) = components.split_last() else {
-        return (Vec::new(), path.to_string(), template_args);
+    let (name, namespace) = match components.pop() {
+        Some(leaf) => {
+            let (name, _) = split_component_args(&leaf);
+            (if name.is_empty() { leaf } else { name }, components)
+        }
+        None => (path.to_string(), Vec::new()),
     };
-    let (name, _) = split_component_args(leaf);
-    (namespace.to_vec(), name, template_args)
+    ParsedPath {
+        namespace,
+        name,
+        template_args,
+        is_member,
+    }
 }
 
-/// Reduces a leading balanced `<...>` group to the implementing type:
-/// `<Type as Trait>::method` becomes `Type::method`,
-/// `<impl Trait for Type>::method` becomes `Type::method`, and
-/// `<impl Type>::method` becomes `Type::method`. Applied recursively, so a
-/// reduced prefix that is itself qualified is reduced again.
-fn reduce_qualified_self(path: &str) -> String {
-    let Some((inner, rest)) = split_leading_angle_group(path) else {
-        return path.to_string();
-    };
+/// Splits a Rust rendering into path components, reducing qualified-self
+/// prefixes to the components of the implementing type. The flag reports
+/// whether exactly one component follows such a prefix.
+fn rust_components(path: &str) -> (Vec<String>, bool) {
+    let mut current = path;
+    let mut tails = Vec::new();
+    while tails.len() < MAX_QUALIFIED_SELF_DEPTH {
+        let Some((self_type, rest)) = peel_qualified_self(current) else {
+            break;
+        };
+        tails.push(rest);
+        current = self_type;
+    }
+    if tails.is_empty() {
+        return (split_rust_segments(path), false);
+    }
 
+    let mut components = self_type_components(current);
+    let mut is_member = false;
+    for tail in tails.into_iter().rev() {
+        let segments = split_rust_segments(tail);
+        is_member = segments.len() == 1;
+        components.extend(segments);
+    }
+    (components, is_member)
+}
+
+/// The components of an implementing type. A path, possibly behind `&`,
+/// `*const`, or `dyn`, splits into its segments; any other type (`&u8`,
+/// `[u8; 4]`, `fn(u8) -> u8`, `dyn A + B`) stays whole.
+fn self_type_components(self_type: &str) -> Vec<String> {
+    let segments = split_rust_segments(strip_type_markers(self_type));
+    if segments.len() > 1 && segments.iter().all(|s| !has_top_level_space(s)) {
+        segments
+    } else {
+        vec![self_type.to_string()]
+    }
+}
+
+/// Removes leading reference, pointer, lifetime, `mut`, and `dyn` markers
+/// from a rendered Rust type.
+pub(crate) fn strip_type_markers(mut ty: &str) -> &str {
+    loop {
+        ty = ty.trim_start();
+        let lifetime = ty.strip_prefix('\'').and_then(|rest| rest.split_once(' '));
+        ty = match ty
+            .strip_prefix('&')
+            .or_else(|| ty.strip_prefix("mut "))
+            .or_else(|| ty.strip_prefix("dyn "))
+            .or_else(|| ty.strip_prefix("*const "))
+            .or_else(|| ty.strip_prefix("*mut "))
+        {
+            Some(rest) => rest,
+            None => match lifetime {
+                Some((_, rest)) => rest,
+                None => return ty,
+            },
+        };
+    }
+}
+
+/// Whether `text` holds a space outside every bracket group.
+fn has_top_level_space(text: &str) -> bool {
+    find_top_level(text, " ").is_some()
+}
+
+/// Splits a Rust path at top-level `::`, joining each v0 turbofish group
+/// (`extend::<T>`) to the component it applies to (`extend<T>`).
+pub(crate) fn split_rust_segments(path: &str) -> Vec<String> {
+    let mut segments: Vec<String> = Vec::new();
+    for component in split_top_level(path, "::") {
+        if component.is_empty() {
+            continue;
+        }
+        match segments.last_mut() {
+            Some(previous) if is_turbofish(component) => previous.push_str(component),
+            _ => segments.push(component.to_string()),
+        }
+    }
+    segments
+}
+
+/// Whether a path component is a generic argument list, as opposed to an
+/// `<impl ...>` or `<Type as Trait>` group.
+fn is_turbofish(component: &str) -> bool {
+    match split_leading_angle_group(component) {
+        Some((inner, "")) => !inner.starts_with("impl ") && find_top_level(inner, " as ").is_none(),
+        _ => false,
+    }
+}
+
+/// Splits a leading `<Type as Trait>`, `<impl Trait for Type>`,
+/// `<impl Type>`, or `<Type>` group into the implementing type and the rest of
+/// the path.
+pub(crate) fn peel_qualified_self(path: &str) -> Option<(&str, &str)> {
+    let (inner, rest) = split_leading_angle_group(path)?;
+    Some((implementing_type(inner), rest))
+}
+
+/// The implementing type named by the contents of a qualified-self group.
+pub(crate) fn implementing_type(inner: &str) -> &str {
     let reduced = if let Some(body) = inner.strip_prefix("impl ") {
         match find_top_level(body, " for ") {
             Some(idx) => &body[idx + " for ".len()..],
@@ -592,8 +729,76 @@ fn reduce_qualified_self(path: &str) -> String {
             None => inner,
         }
     };
-    let reduced = reduced.trim();
-    format!("{}{rest}", reduce_qualified_self(reduced))
+    reduced.trim()
+}
+
+/// Reduces leading balanced `<...>` groups to the implementing type:
+/// `<Type as Trait>::method` becomes `Type::method`,
+/// `<impl Trait for Type>::method` becomes `Type::method`, and
+/// `<impl Type>::method` becomes `Type::method`. A reduced prefix that is
+/// itself qualified is reduced again.
+fn reduce_qualified_self(path: &str) -> Cow<'_, str> {
+    let mut reduced = Cow::Borrowed(path);
+    for _ in 0..MAX_QUALIFIED_SELF_DEPTH {
+        let Some((self_type, rest)) = peel_qualified_self(&reduced) else {
+            break;
+        };
+        reduced = Cow::Owned(format!("{self_type}{rest}"));
+    }
+    reduced
+}
+
+/// The byte length of a token at `idx` whose bracket characters are text
+/// rather than structure: the `->` of a return type, or a character or string
+/// literal in a const generic argument.
+pub(crate) fn opaque_token_len(text: &str, idx: usize) -> Option<usize> {
+    let bytes = text.as_bytes();
+    let previous = idx.checked_sub(1).map(|i| bytes[i]);
+    match *bytes.get(idx)? {
+        b'-' if previous == Some(b' ') && bytes.get(idx + 1) == Some(&b'>') => Some(2),
+        b'\'' => {
+            let body = text.get(idx + 1..)?;
+            let first = body.chars().next()?;
+            if first == '\\' {
+                // The longest escape is `\u{10ffff}`.
+                let end = body.bytes().take(12).skip(2).position(|b| b == b'\'')?;
+                Some(end + 4)
+            } else {
+                body[first.len_utf8()..]
+                    .starts_with('\'')
+                    .then(|| first.len_utf8() + 2)
+            }
+        }
+        // An escaped quote never opens a literal, which also keeps an
+        // unterminated literal from being scanned again at each of them.
+        b'"' if previous != Some(b'\\') => {
+            let mut end = idx + 1;
+            while end < bytes.len() {
+                match bytes[end] {
+                    b'\\' => end += 2,
+                    b'"' => return Some(end + 1 - idx),
+                    _ => end += 1,
+                }
+            }
+            None
+        }
+        _ => None,
+    }
+}
+
+/// The characters of `text` with their byte offsets, leaving out the tokens
+/// [`opaque_token_len`] describes.
+pub(crate) fn structural_chars(text: &str) -> impl Iterator<Item = (usize, char)> + '_ {
+    let mut idx = 0usize;
+    std::iter::from_fn(move || {
+        while let Some(len) = opaque_token_len(text, idx) {
+            idx += len;
+        }
+        let ch = text.get(idx..)?.chars().next()?;
+        let at = idx;
+        idx += ch.len_utf8();
+        Some((at, ch))
+    })
 }
 
 /// Splits a leading balanced `<...>` group from `path`, returning the group
@@ -602,14 +807,20 @@ fn split_leading_angle_group(path: &str) -> Option<(&str, &str)> {
     if !path.starts_with('<') {
         return None;
     }
+    let close = matching_angle_end(path, 0)?;
+    Some((&path[1..close], &path[close + 1..]))
+}
+
+/// The byte index of the `>` matching the `<` at `open`.
+pub(crate) fn matching_angle_end(text: &str, open: usize) -> Option<usize> {
     let mut depth = 0usize;
-    for (idx, ch) in path.char_indices() {
+    for (offset, ch) in structural_chars(&text[open..]) {
         match ch {
             '<' => depth += 1,
             '>' => {
-                depth -= 1;
+                depth = depth.saturating_sub(1);
                 if depth == 0 {
-                    return Some((&path[1..idx], &path[idx + 1..]));
+                    return Some(open + offset);
                 }
             }
             _ => {}
@@ -618,13 +829,14 @@ fn split_leading_angle_group(path: &str) -> Option<(&str, &str)> {
     None
 }
 
-/// Finds `needle` in `text` outside any `<...>` group, else `None`.
-fn find_top_level(text: &str, needle: &str) -> Option<usize> {
+/// Finds `needle` in `text` outside any `<...>`, `(...)`, or `[...]` group,
+/// else `None`.
+pub(crate) fn find_top_level(text: &str, needle: &str) -> Option<usize> {
     let mut depth = 0usize;
-    for (idx, ch) in text.char_indices() {
+    for (idx, ch) in structural_chars(text) {
         match ch {
-            '<' => depth += 1,
-            '>' => depth = depth.saturating_sub(1),
+            '<' | '(' | '[' => depth += 1,
+            '>' | ')' | ']' => depth = depth.saturating_sub(1),
             _ if depth == 0 && text[idx..].starts_with(needle) => return Some(idx),
             _ => {}
         }
@@ -635,26 +847,18 @@ fn find_top_level(text: &str, needle: &str) -> Option<usize> {
 /// Splits `path` at top-level occurrences of `sep`.
 fn split_top_level<'a>(path: &'a str, sep: &str) -> Vec<&'a str> {
     let mut parts = Vec::new();
-    let mut angle_depth = 0usize;
-    let mut paren_depth = 0usize;
+    let mut depth = 0usize;
     let mut start = 0usize;
-    let mut idx = 0usize;
-    while idx < path.len() {
-        let ch = path[idx..].chars().next().expect("non-empty remainder");
+    for (idx, ch) in structural_chars(path) {
         match ch {
-            '<' => angle_depth += 1,
-            '>' => angle_depth = angle_depth.saturating_sub(1),
-            '(' => paren_depth += 1,
-            ')' => paren_depth = paren_depth.saturating_sub(1),
-            _ if angle_depth == 0 && paren_depth == 0 && path[idx..].starts_with(sep) => {
+            '<' | '(' | '[' => depth += 1,
+            '>' | ')' | ']' => depth = depth.saturating_sub(1),
+            _ if depth == 0 && idx >= start && path[idx..].starts_with(sep) => {
                 parts.push(&path[start..idx]);
-                idx += sep.len();
-                start = idx;
-                continue;
+                start = idx + sep.len();
             }
             _ => {}
         }
-        idx += ch.len_utf8();
     }
     parts.push(&path[start..]);
     parts
@@ -680,24 +884,10 @@ fn split_component_args(component: &str) -> (String, Option<Vec<String>>) {
         rest = &component[token_len..];
     }
     while let Some(open) = rest.find('<') {
-        // Find the `>` matching the one at `open`, tracking nesting; an
-        // unbalanced group is not a generic argument list.
-        let mut depth = 0usize;
-        let mut close = None;
-        for (offset, ch) in rest[open..].char_indices() {
-            match ch {
-                '<' => depth += 1,
-                '>' => {
-                    depth -= 1;
-                    if depth == 0 {
-                        close = Some(open + offset);
-                        break;
-                    }
-                }
-                _ => {}
-            }
-        }
-        let Some(close) = close else { break };
+        // An unbalanced group is not a generic argument list.
+        let Some(close) = matching_angle_end(rest, open) else {
+            break;
+        };
         base.push_str(&rest[..open]);
         args.get_or_insert_with(Vec::new)
             .extend(split_top_level_commas(&rest[open + 1..close]));
@@ -713,21 +903,16 @@ fn split_top_level_commas(text: &str) -> Vec<String> {
     let mut parts = Vec::new();
     let mut depth = 0usize;
     let mut start = 0usize;
-    let mut idx = 0usize;
-    while idx < text.len() {
-        let ch = text[idx..].chars().next().expect("non-empty remainder");
+    for (idx, ch) in structural_chars(text) {
         match ch {
             '<' | '(' | '[' => depth += 1,
             '>' | ')' | ']' => depth = depth.saturating_sub(1),
             ',' if depth == 0 => {
                 parts.push(text[start..idx].trim().to_string());
-                idx += ch.len_utf8();
-                start = idx;
-                continue;
+                start = idx + 1;
             }
             _ => {}
         }
-        idx += ch.len_utf8();
     }
     if start < text.len() || !parts.is_empty() {
         parts.push(text[start..].trim().to_string());
@@ -775,7 +960,7 @@ fn capture_hash(sym: &str, language: Language) -> Option<String> {
 
 /// Splits a trailing `.llvm.<digits>` clone counter from `sym`, returning
 /// the base symbol and the counter text (including the `.llvm.` separator).
-fn split_llvm_counter(sym: &str) -> (&str, Option<&str>) {
+pub(crate) fn split_llvm_counter(sym: &str) -> (&str, Option<&str>) {
     let Some(idx) = sym.rfind(".llvm.") else {
         return (sym, None);
     };
@@ -832,6 +1017,7 @@ fn classify_kind(
     display: &str,
     namespace: &[String],
     name: &str,
+    is_member: bool,
 ) -> DemangledKind {
     if matches!(language, Language::ObjC) {
         // Callers hand ObjC selectors to `objc_info`; selectors forced
@@ -870,15 +1056,28 @@ fn classify_kind(
         }
     }
 
+    let rust = language == Language::Rust;
+    if rust {
+        // Only the path decides: a generic argument that names a closure or
+        // drop glue says nothing about the function itself.
+        let in_core_ptr = namespace.len() == 2 && namespace[0] == "core" && namespace[1] == "ptr";
+        if name == "drop_in_place"
+            || (name == "drop_glue" && in_core_ptr)
+            || name.starts_with("{shim:")
+        {
+            return DemangledKind::Glue;
+        }
+    }
+
     // Closure markers in the rendering or as a path component.
-    if display.contains("{{closure}}")
+    if (!rust && display.contains("{{closure}}"))
         || namespace.iter().any(|c| is_closure_component(c))
         || is_closure_component(name)
     {
         return DemangledKind::Closure;
     }
 
-    if display.contains("drop_in_place") {
+    if !rust && display.contains("drop_in_place") {
         return DemangledKind::Glue;
     }
 
@@ -901,8 +1100,11 @@ fn classify_kind(
     // free operators in a plain namespace (`ns::operator==`) stay
     // functions.
     if let Some(owner) = namespace.last() {
-        let owner_is_type =
-            owner.chars().next().is_some_and(|c| c.is_uppercase()) || owner.contains('<');
+        // In Rust a generic owner can be a function (`outer<u32>`), so the
+        // brackets prove nothing there.
+        let owner_is_type = is_member
+            || owner.chars().next().is_some_and(|c| c.is_uppercase())
+            || (!rust && owner.contains('<'));
         if owner_is_type {
             return DemangledKind::Method;
         }
@@ -912,9 +1114,11 @@ fn classify_kind(
 }
 
 /// Whether a path component is a compiler-generated closure name:
-/// `{{closure}}` or `closure`/`closure_2202_77`-style segments.
+/// `{{closure}}` (legacy Rust), `{closure#0}` (Rust v0), or
+/// `closure`/`closure_2202_77`-style segments, with or without generics.
 fn is_closure_component(component: &str) -> bool {
-    if component == "{{closure}}" {
+    let component = component.split('<').next().unwrap_or(component);
+    if component == "{{closure}}" || component.starts_with("{closure#") {
         return true;
     }
     let Some(rest) = component.strip_prefix("closure") else {
