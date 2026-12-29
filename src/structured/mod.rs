@@ -516,7 +516,7 @@ fn dlang_info(sym: &str, language: Language, opts: DemangleOptions) -> Option<De
 
 /// What a special name says about the entity it names.
 #[derive(Clone, Copy)]
-enum SpecialName {
+pub(crate) enum SpecialName {
     VirtualTable,
     TypeInfo,
     Thunk,
@@ -529,6 +529,11 @@ enum SpecialName {
 }
 
 impl SpecialName {
+    /// Whether the symbol is data the compiler emits about a type.
+    pub(crate) fn is_type_metadata(self) -> bool {
+        matches!(self, SpecialName::VirtualTable | SpecialName::TypeInfo)
+    }
+
     /// Whether the entity is a type or a variable, whose rendering has no
     /// signature to split off.
     fn names_type_or_data(self) -> bool {
@@ -572,7 +577,7 @@ const SPECIAL_NAMES: &[(&str, SpecialName)] = &[
 ///
 /// A construction vtable (`A-in-B`) is that of the base `A` while an object
 /// of type `B` is under construction, so `A` is the entity.
-fn split_special_name(display: &str) -> Option<(SpecialName, &str)> {
+pub(crate) fn split_special_name(display: &str) -> Option<(SpecialName, &str)> {
     let (prefix, kind) = SPECIAL_NAMES
         .iter()
         .find(|(prefix, _)| display.starts_with(prefix))?;

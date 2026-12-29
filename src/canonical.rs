@@ -14,11 +14,12 @@ use symbolic_common::{Language, Name};
 
 use crate::structured::{
     find_top_level, implementing_type, matching_angle_end, opaque_token_len, peel_qualified_self,
-    split_llvm_counter, split_rust_segments, strip_type_markers, MAX_QUALIFIED_SELF_DEPTH,
+    split_llvm_counter, split_rust_segments, split_special_name, strip_type_markers,
+    MAX_QUALIFIED_SELF_DEPTH,
 };
 use crate::{
-    classify_symbol, is_maybe_objc, matching_paren_end, Demangle, DemangleOptions, Normalizer,
-    SymbolStatus,
+    classify_symbol, is_maybe_objc, is_msvc_type_descriptor, matching_paren_end, Demangle,
+    DemangleOptions, Normalizer, SymbolStatus,
 };
 
 /// Returns the canonical name of `symbol`, or `None` when nothing usable
@@ -66,6 +67,10 @@ pub fn canonical_name(symbol: &str) -> Option<String> {
     }
     if is_maybe_objc(symbol) {
         return Some(symbol.to_string());
+    }
+    // An RTTI type name is a type, not a function.
+    if is_msvc_type_descriptor(symbol) {
+        return None;
     }
     if let Some(canonical) = from_mangled(symbol) {
         return canonical;
@@ -150,9 +155,10 @@ fn from_path(path: &str) -> Option<String> {
         || ["::<", "{closure#", "{{", "{shim:", " as "]
             .iter()
             .any(|marker| path.contains(marker));
-    let cpp = ["(", "operator", "[abi:", "[clone ", "{vtable", "{typeinfo"]
-        .iter()
-        .any(|marker| path.contains(marker));
+    let cpp = split_special_name(path).is_some()
+        || ["(", "operator", "[abi:", "[clone "]
+            .iter()
+            .any(|marker| path.contains(marker));
     if cpp && !rust {
         cpp_path(path)
     } else {
@@ -385,35 +391,18 @@ const OPERATORS: &[&str] = &[
 /// qualifiers, ABI tags, and a leading return type are removed.
 fn cpp_path(path: &str) -> Option<String> {
     let mut path = split_llvm_counter(path).0;
-    if [
-        "{vtable(",
-        "{vtt(",
-        "{typeinfo",
-        "vtable for ",
-        "VTT for ",
-        "typeinfo ",
-    ]
-    .iter()
-    .any(|prefix| path.starts_with(prefix))
-        || ["`vftable'", "`vbtable'", "`RTTI"]
-            .iter()
-            .any(|table| path.contains(table))
+    // Thunks and guard variables are named after the entity they serve.
+    if let Some((special, entity)) = split_special_name(path) {
+        if special.is_type_metadata() {
+            return None;
+        }
+        path = entity;
+    }
+    if ["`vftable'", "`vbtable'", "`RTTI"]
+        .iter()
+        .any(|table| path.contains(table))
     {
         return None;
-    }
-    // Thunks and guard variables are named after the entity they serve.
-    if let Some((head, target)) = path.split_once('(') {
-        if head.starts_with('{') && head.ends_with("thunk") {
-            path = target.strip_suffix(")}").unwrap_or(target);
-        }
-    }
-    for prefix in [
-        "non-virtual thunk to ",
-        "virtual thunk to ",
-        "guard variable for ",
-        "reference temporary for ",
-    ] {
-        path = path.strip_prefix(prefix).unwrap_or(path);
     }
 
     let mut out = String::with_capacity(path.len());
@@ -691,6 +680,30 @@ mod test {
             ("__ZlsRSoi", "operator<<"),
         ]);
         assert_eq!(canonical_name("_ZTVN3foo3BarE"), None);
+        assert_eq!(canonical_name("_ZTC1D0_1B"), None);
+    }
+
+    #[test]
+    fn cpp_special_names() {
+        check(&[
+            ("non-virtual thunk to foo::Bar::run(int)", "foo::Bar::run"),
+            ("virtual thunk to foo::Bar::run(int)", "foo::Bar::run"),
+            (
+                "covariant return thunk to foo::Bar::clone() const",
+                "foo::Bar::clone",
+            ),
+            ("guard variable for f()::x", "f::x"),
+            ("reference temporary #0 for foo::x", "foo::x"),
+            ("TLS init function for foo::x", "foo::x"),
+        ]);
+        for input in [
+            "vtable for foo::Bar",
+            "construction vtable for B-in-D",
+            "typeinfo name for foo::Bar",
+            ".?AVBar@foo@@",
+        ] {
+            assert_eq!(canonical_name(input), None, "input: {input}");
+        }
     }
 
     #[test]
