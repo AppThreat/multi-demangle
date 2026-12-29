@@ -20,16 +20,28 @@ concurrency:
   cancel-in-progress: true
 permissions:
   contents: read
+# GitHub-hosted Apple silicon runners are scarce, and a job that waits too long
+# for one is cancelled. The macOS jobs therefore run on appthreat-mac, the
+# self-hosted runner registered for this repository, which has a virtual machine
+# of its own. A pull request from a fork stays on a GitHub-hosted runner, because
+# its code must not run on a machine that is kept between jobs. The matrix names
+# that hosted runner macos-26, since the self-hosted one also has the
+# macos-latest label. There is one self-hosted runner and it takes one job at a
+# time, so the macOS legs are kept few.
 jobs:
   test:
     # "Rust Tests (ubuntu-latest)" is a required status check on main, and a
     # skipped job never satisfies a required check, so this job runs on
     # merge-group builds too; the queue merges only once it passes here.
     name: Rust Tests
-    runs-on: ${{ matrix.os }}
+    runs-on: >-
+      ${{ startsWith(matrix.os, 'macos-')
+      && (github.event.pull_request.head.repo.full_name || github.repository) == 'AppThreat/multi-demangle'
+      && fromJSON('["self-hosted", "appthreat-mac"]')
+      || matrix.os }}
     strategy:
       matrix:
-        os: [ ubuntu-latest, ubuntu-24.04-arm, windows-latest, macos-latest ]
+        os: [ ubuntu-latest, ubuntu-24.04-arm, windows-latest, macos-26 ]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
@@ -116,12 +128,21 @@ jobs:
   python-tests:
       if: github.event_name != 'merge_group'
       name: Python Tests
-      runs-on: ${{ matrix.os }}
+      runs-on: >-
+        ${{ startsWith(matrix.os, 'macos-')
+        && (github.event.pull_request.head.repo.full_name || github.repository) == 'AppThreat/multi-demangle'
+        && fromJSON('["self-hosted", "appthreat-mac"]')
+        || matrix.os }}
       strategy:
         fail-fast: false
         matrix:
-          os: [ubuntu-latest, macos-latest, windows-latest]
+          os: [ubuntu-latest, windows-latest]
           python-version: ["3.10", "3.11", "3.12", "3.13", "3.14", "3.15", "3.15t"]
+          # One version covers macOS here. The wheel tests run the same suite
+          # there on the oldest and the newest versions.
+          include:
+            - os: macos-26
+              python-version: "3.13"
       steps:
         - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
           with:
@@ -295,13 +316,18 @@ jobs:
 
   macos:
     if: github.event_name != 'merge_group'
-    runs-on: ${{ matrix.platform.runner }}
+    runs-on: >-
+      ${{ startsWith(matrix.platform.runner, 'macos-')
+      && (github.event.pull_request.head.repo.full_name || github.repository) == 'AppThreat/multi-demangle'
+      && fromJSON('["self-hosted", "appthreat-mac"]')
+      || matrix.platform.runner }}
     strategy:
       matrix:
+        # The x86_64 wheels are cross-compiled on Apple silicon.
         platform:
-          - runner: macos-15-intel
+          - runner: macos-26
             target: x86_64
-          - runner: macos-latest
+          - runner: macos-26
             target: aarch64
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
@@ -315,6 +341,12 @@ jobs:
         id: py315t
         with:
           python-version: '3.15t'
+      # For arm64, maturin-action expects a full Xcode in /Applications unless
+      # these are set. The self-hosted runner has only the command line tools.
+      - name: Select the installed Apple SDK
+        run: |
+          echo "DEVELOPER_DIR=$(xcode-select -p)" >> "$GITHUB_ENV"
+          echo "SDKROOT=$(xcrun --sdk macosx --show-sdk-path)" >> "$GITHUB_ENV"
       - name: Build the abi3 wheel
         uses: PyO3/maturin-action@e83996d129638aa358a18fbd1dfb82f0b0fb5d3b # v1.51.0
         with:
@@ -354,12 +386,16 @@ jobs:
   sdist-install:
     if: github.event_name != 'merge_group'
     name: Sdist pip install smoke
-    runs-on: ${{ matrix.os }}
+    runs-on: >-
+      ${{ startsWith(matrix.os, 'macos-')
+      && (github.event.pull_request.head.repo.full_name || github.repository) == 'AppThreat/multi-demangle'
+      && fromJSON('["self-hosted", "appthreat-mac"]')
+      || matrix.os }}
     needs: [sdist]
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest]
+        os: [ubuntu-latest, macos-26]
     steps:
       - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
         with:
@@ -377,14 +413,20 @@ jobs:
       # whenever a matching wheel is missing.
       - name: pip install the sdist and import it
         run: |
-          python -m pip install --force-reinstall dist/multi_demangle-*.tar.gz
+          python -m venv "$RUNNER_TEMP/venv"
+          source "$RUNNER_TEMP/venv/bin/activate"
+          python -m pip install dist/multi_demangle-*.tar.gz
           python -c 'import multi_demangle; assert multi_demangle.demangle_symbol("$s4main3fooyyF") == "main.foo() -> ()"; print("sdist install OK")'
         shell: bash
 
   wheel-tests:
     if: github.event_name != 'merge_group'
     name: Wheel tests (${{ matrix.platform.artifact }}, ${{ matrix.python.abi }} on ${{ matrix.python.version }})
-    runs-on: ${{ matrix.platform.runner }}
+    runs-on: >-
+      ${{ startsWith(matrix.platform.runner, 'macos-')
+      && (github.event.pull_request.head.repo.full_name || github.repository) == 'AppThreat/multi-demangle'
+      && fromJSON('["self-hosted", "appthreat-mac"]')
+      || matrix.platform.runner }}
     needs: [linux, windows, macos]
     strategy:
       fail-fast: false
@@ -396,7 +438,7 @@ jobs:
             artifact: wheels-linux-aarch64
           - runner: windows-latest
             artifact: wheels-windows-x64
-          - runner: macos-latest
+          - runner: macos-26
             artifact: wheels-macos-aarch64
         python:
           - { version: '3.10', abi: abi3, tag: cp310-abi3 }
@@ -404,6 +446,13 @@ jobs:
           - { version: '3.15', abi: abi3, tag: cp310-abi3 }
           - { version: '3.15', abi: abi3t, tag: cp315-abi3.abi3t }
           - { version: '3.15t', abi: abi3t, tag: cp315-abi3.abi3t }
+        # macOS tests each wheel on the oldest version it supports, and the
+        # abi3t wheel on the free-threaded build too.
+        exclude:
+          - platform: { runner: macos-26, artifact: wheels-macos-aarch64 }
+            python: { version: '3.14', abi: abi3, tag: cp310-abi3 }
+          - platform: { runner: macos-26, artifact: wheels-macos-aarch64 }
+            python: { version: '3.15', abi: abi3, tag: cp310-abi3 }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
@@ -416,14 +465,19 @@ jobs:
         with:
           python-version: ${{ matrix.python.version }}
       # The tests must import the installed wheel, so the source package is
-      # removed from the checkout.
+      # removed from the checkout. The virtual environment keeps a wheel of the
+      # same version from an earlier job on the self-hosted runner out of the
+      # test, because pip would keep that one instead of installing this one.
       - name: Install the ${{ matrix.python.tag }} wheel and run the tests
         run: |
           rm -rf python/multi_demangle
-          python -m pip install pytest
-          python -m pip install --no-index --no-deps dist/multi_demangle-*-${{ matrix.python.tag }}-*.whl
-          python -c 'import multi_demangle, sys; print(multi_demangle.__file__); assert multi_demangle.__file__.startswith(sys.prefix)'
-          python -m pytest python/tests
+          python -m venv "$RUNNER_TEMP/venv"
+          PY="$RUNNER_TEMP/venv/bin/python"
+          if [ "$RUNNER_OS" = "Windows" ]; then PY="$RUNNER_TEMP/venv/Scripts/python.exe"; fi
+          "$PY" -m pip install pytest
+          "$PY" -m pip install --no-index --no-deps dist/multi_demangle-*-${{ matrix.python.tag }}-*.whl
+          "$PY" -c 'import multi_demangle, sys; print(multi_demangle.__file__); assert multi_demangle.__file__.startswith(sys.prefix)'
+          "$PY" -m pytest python/tests
         shell: bash
 
   # The SBOMs as maturin put them into the x86_64 manylinux abi3 wheel. The
