@@ -146,6 +146,12 @@ jobs:
             pip install maturin pytest
             maturin develop --all-features
             pytest python/tests
+  # Each wheel job ships, per platform, one cp310-abi3 wheel (CPython 3.10 and
+  # newer with the GIL) and one cp315-abi3.abi3t wheel (CPython 3.15 and newer,
+  # free-threaded or not). The stable ABI features are passed to maturin here
+  # and are deliberately not crate features: `--all-features` must stay usable
+  # for test and development builds, and the PyPy and cp314t wheels, which
+  # cannot use the stable ABI, are built without them.
   linux:
     if: github.event_name != 'merge_group'
     runs-on: ${{ matrix.platform.runner }}
@@ -172,11 +178,25 @@ jobs:
         run: |
           sudo apt-get update -y
           sudo apt-get install -y g++-arm-linux-gnueabihf g++-aarch64-linux-gnu
-      - name: Build wheels
+      - name: Build the abi3 wheel
         uses: PyO3/maturin-action@e83996d129638aa358a18fbd1dfb82f0b0fb5d3b # v1.51.0
         with:
           target: ${{ matrix.platform.target }}
-          args: --all-features --release --out dist --find-interpreter
+          args: --all-features --release --out dist --features pyo3/abi3-py310 -i python3.10
+          sccache: false
+          manylinux: auto
+      - name: Build the abi3t wheel
+        uses: PyO3/maturin-action@e83996d129638aa358a18fbd1dfb82f0b0fb5d3b # v1.51.0
+        with:
+          target: ${{ matrix.platform.target }}
+          args: --all-features --release --out dist --features pyo3/abi3t-py315 -i python3.15t
+          sccache: false
+          manylinux: auto
+      - name: Build the version-specific wheels
+        uses: PyO3/maturin-action@e83996d129638aa358a18fbd1dfb82f0b0fb5d3b # v1.51.0
+        with:
+          target: ${{ matrix.platform.target }}
+          args: --all-features --release --out dist -i python3.14t pypy3.11
           sccache: false
           manylinux: auto
       - name: Upload wheels
@@ -204,11 +224,25 @@ jobs:
       - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97  # v7.0.0
         with:
           python-version: '3.10'
-      - name: Build wheels
+      - name: Build the abi3 wheel
         uses: PyO3/maturin-action@e83996d129638aa358a18fbd1dfb82f0b0fb5d3b # v1.51.0
         with:
           target: ${{ matrix.platform.target }}
-          args: --all-features --release --out dist --find-interpreter
+          args: --all-features --release --out dist --features pyo3/abi3-py310 -i python3.10
+          sccache: false
+          manylinux: musllinux_1_2
+      - name: Build the abi3t wheel
+        uses: PyO3/maturin-action@e83996d129638aa358a18fbd1dfb82f0b0fb5d3b # v1.51.0
+        with:
+          target: ${{ matrix.platform.target }}
+          args: --all-features --release --out dist --features pyo3/abi3t-py315 -i python3.15t
+          sccache: false
+          manylinux: musllinux_1_2
+      - name: Build the version-specific wheels
+        uses: PyO3/maturin-action@e83996d129638aa358a18fbd1dfb82f0b0fb5d3b # v1.51.0
+        with:
+          target: ${{ matrix.platform.target }}
+          args: --all-features --release --out dist -i python3.14t pypy3.11 pypy3.12
           sccache: false
           manylinux: musllinux_1_2
       - name: Upload wheels
@@ -232,21 +266,26 @@ jobs:
         with:
           persist-credentials: false
       - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97  # v7.0.0
+        id: py310
         with:
           python-version: '3.10'
           architecture: ${{ matrix.platform.target }}
-      # --find-interpreter builds one wheel per discoverable interpreter; this
-      # makes the set include CPython 3.15 so macOS and Windows users get a
-      # wheel instead of a source build.
       - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97  # v7.0.0
+        id: py315t
         with:
-          python-version: '3.15'
+          python-version: '3.15t'
           architecture: ${{ matrix.platform.target }}
-      - name: Build wheels
+      - name: Build the abi3 wheel
         uses: PyO3/maturin-action@e83996d129638aa358a18fbd1dfb82f0b0fb5d3b # v1.51.0
         with:
           target: ${{ matrix.platform.target }}
-          args: --all-features --release --out dist --find-interpreter
+          args: --all-features --release --out dist --features pyo3/abi3-py310 -i ${{ steps.py310.outputs.python-path }}
+          sccache: false
+      - name: Build the abi3t wheel
+        uses: PyO3/maturin-action@e83996d129638aa358a18fbd1dfb82f0b0fb5d3b # v1.51.0
+        with:
+          target: ${{ matrix.platform.target }}
+          args: --all-features --release --out dist --features pyo3/abi3t-py315 -i ${{ steps.py315t.outputs.python-path }}
           sccache: false
       - name: Upload wheels
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a  # v7.0.1
@@ -269,19 +308,24 @@ jobs:
         with:
           persist-credentials: false
       - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97  # v7.0.0
+        id: py310
         with:
           python-version: '3.10'
-      # --find-interpreter builds one wheel per discoverable interpreter; this
-      # makes the set include CPython 3.15 so macOS and Windows users get a
-      # wheel instead of a source build.
       - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97  # v7.0.0
+        id: py315t
         with:
-          python-version: '3.15'
-      - name: Build wheels
+          python-version: '3.15t'
+      - name: Build the abi3 wheel
         uses: PyO3/maturin-action@e83996d129638aa358a18fbd1dfb82f0b0fb5d3b # v1.51.0
         with:
           target: ${{ matrix.platform.target }}
-          args: --all-features --release --out dist --find-interpreter
+          args: --all-features --release --out dist --features pyo3/abi3-py310 -i ${{ steps.py310.outputs.python-path }}
+          sccache: false
+      - name: Build the abi3t wheel
+        uses: PyO3/maturin-action@e83996d129638aa358a18fbd1dfb82f0b0fb5d3b # v1.51.0
+        with:
+          target: ${{ matrix.platform.target }}
+          args: --all-features --release --out dist --features pyo3/abi3t-py315 -i ${{ steps.py315t.outputs.python-path }}
           sccache: false
       - name: Upload wheels
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a  # v7.0.1
@@ -337,11 +381,56 @@ jobs:
           python -c 'import multi_demangle; assert multi_demangle.demangle_symbol("$s4main3fooyyF") == "main.foo() -> ()"; print("sdist install OK")'
         shell: bash
 
+  wheel-tests:
+    if: github.event_name != 'merge_group'
+    name: Wheel tests (${{ matrix.platform.artifact }}, ${{ matrix.python.abi }} on ${{ matrix.python.version }})
+    runs-on: ${{ matrix.platform.runner }}
+    needs: [linux, windows, macos]
+    strategy:
+      fail-fast: false
+      matrix:
+        platform:
+          - runner: ubuntu-24.04
+            artifact: wheels-linux-x86_64
+          - runner: ubuntu-24.04-arm
+            artifact: wheels-linux-aarch64
+          - runner: windows-latest
+            artifact: wheels-windows-x64
+          - runner: macos-latest
+            artifact: wheels-macos-aarch64
+        python:
+          - { version: '3.10', abi: abi3, tag: cp310-abi3 }
+          - { version: '3.14', abi: abi3, tag: cp310-abi3 }
+          - { version: '3.15', abi: abi3, tag: cp310-abi3 }
+          - { version: '3.15', abi: abi3t, tag: cp315-abi3.abi3t }
+          - { version: '3.15t', abi: abi3t, tag: cp315-abi3.abi3t }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: ${{ matrix.platform.artifact }}
+          path: dist
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97  # v7.0.0
+        with:
+          python-version: ${{ matrix.python.version }}
+      # The tests must import the installed wheel, so the source package is
+      # removed from the checkout.
+      - name: Install the ${{ matrix.python.tag }} wheel and run the tests
+        run: |
+          rm -rf python/multi_demangle
+          python -m pip install pytest
+          python -m pip install --no-index --no-deps dist/multi_demangle-*-${{ matrix.python.tag }}-*.whl
+          python -c 'import multi_demangle, sys; print(multi_demangle.__file__); assert multi_demangle.__file__.startswith(sys.prefix)'
+          python -m pytest python/tests
+        shell: bash
+
   publish:
     name: Publish
     runs-on: ubuntu-latest
     if: ${{ startsWith(github.ref, 'refs/tags/') || github.event_name == 'workflow_dispatch' }}
-    needs: [test, python-tests, linux, musllinux, windows, macos, sdist, sdist-install]
+    needs: [test, python-tests, linux, musllinux, windows, macos, sdist, sdist-install, wheel-tests]
     permissions:
       id-token: write
     steps:

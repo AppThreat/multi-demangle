@@ -583,6 +583,17 @@ maturin develop --all-features
 pytest python/tests
 ```
 
+Release wheels for CPython use the stable ABI: one `cp310-abi3` wheel and one
+`cp315-abi3.abi3t` wheel per platform, which also covers free-threaded 3.15 and
+later. The features are passed on the maturin command line, because the PyPy and
+free-threaded 3.14 wheels must be built without them:
+
+```
+maturin build --release --all-features --features pyo3/abi3-py310 -i python3.10
+maturin build --release --all-features --features pyo3/abi3t-py315 -i python3.15t
+maturin build --release --all-features -i python3.14t
+```
+
 Run the criterion benchmarks for the batch pipeline (uses the real-symbol
 dumps in `tests/corpus/`; regenerate them with
 `scripts/collect-corpus.sh` when the producing toolchains change):
