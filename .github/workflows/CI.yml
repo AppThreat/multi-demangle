@@ -341,6 +341,12 @@ jobs:
         id: py315t
         with:
           python-version: '3.15t'
+      # For arm64, maturin-action expects a full Xcode in /Applications unless
+      # these are set. The self-hosted runner has only the command line tools.
+      - name: Select the installed Apple SDK
+        run: |
+          echo "DEVELOPER_DIR=$(xcode-select -p)" >> "$GITHUB_ENV"
+          echo "SDKROOT=$(xcrun --sdk macosx --show-sdk-path)" >> "$GITHUB_ENV"
       - name: Build the abi3 wheel
         uses: PyO3/maturin-action@e83996d129638aa358a18fbd1dfb82f0b0fb5d3b # v1.51.0
         with:
