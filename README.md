@@ -482,6 +482,25 @@ tables, Mach-O binding/stub maps) with a handful of batch calls. Type stubs
 ship with the wheel (`multi_demangle.pyi`), so type checkers see the full API
 including the keyword-only `unique` parameter.
 
+`demangle_symbols_structured` and `classify_symbols` are the batch forms of
+`demangle_symbol_structured` and `classify_symbol`. They take any iterable of
+strings, keep the input order, release the GIL, and compute each distinct
+symbol once unless `unique=False` is passed:
+
+```
+>>> infos = multi_demangle.demangle_symbols_structured(["_ZN3foo3barEv", "libc.so.6"])
+>>> infos[0].name, infos[1]
+('bar', None)
+
+>>> [c["status"] for c in multi_demangle.classify_symbols(["_Z1hic", "libc.so.6"])]
+['mangled', 'unmangled']
+```
+
+Duplicate positions in a structured batch share one read-only `DemangledInfo`
+object. `classify_symbols` returns a separate dict for every position, so
+changing one does not change the others. As in the single call,
+`demangle_symbols_structured` rejects `normalize=True`.
+
 ### Language detection and symbol hygiene
 
 ```
@@ -661,6 +680,17 @@ Run the Python tests against the locally built module:
 ```
 maturin develop --all-features
 pytest python/tests
+```
+
+Release wheels for CPython use the stable ABI: one `cp310-abi3` wheel and one
+`cp315-abi3.abi3t` wheel per platform, which also covers free-threaded 3.15 and
+later. The features are passed on the maturin command line, because the PyPy and
+free-threaded 3.14 wheels must be built without them:
+
+```
+maturin build --release --all-features --features pyo3/abi3-py310 -i python3.10
+maturin build --release --all-features --features pyo3/abi3t-py315 -i python3.15t
+maturin build --release --all-features -i python3.14t
 ```
 
 Run the criterion benchmarks for the batch pipeline (uses the real-symbol

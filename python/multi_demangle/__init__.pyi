@@ -1,11 +1,15 @@
 from .multi_demangle import (
+    DemangledInfo,
     DemangleOptions,
     Normalizer,
     canonical_name,
     classify_symbol,
+    classify_symbols,
     demangle_symbol,
     demangle_symbol_ex,
+    demangle_symbol_structured,
     demangle_symbols,
+    demangle_symbols_structured,
     demangle_type_name,
     detect_language,
     looks_mangled,
@@ -13,13 +17,17 @@ from .multi_demangle import (
 )
 
 __all__ = [
+    "DemangledInfo",
     "DemangleOptions",
     "Normalizer",
     "canonical_name",
     "classify_symbol",
+    "classify_symbols",
     "demangle_symbol",
     "demangle_symbol_ex",
+    "demangle_symbol_structured",
     "demangle_symbols",
+    "demangle_symbols_structured",
     "demangle_type_name",
     "detect_language",
     "looks_mangled",

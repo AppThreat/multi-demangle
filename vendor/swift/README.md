@@ -29,8 +29,9 @@ Run `scripts/sync-swift.sh [swift-tag]` from the repository root. It:
    (when the repo `.venv` has maturin), and an ASan/UBSan pass over the
    real-symbol corpus (this is the check that catches C++ regressions slipping
    in through a sync);
-5. appends the provenance entry — refs, commits, added headers, diffstat,
-   validation results — to `vendor/swift/SYNC.md`.
+5. appends the provenance entry (refs, commits, added headers, diffstat,
+   validation results) to `vendor/swift/SYNC.md`, and regenerates the SBOM
+   of the vendored sources, `sbom/vendored-swift.cdx.json`, from it.
 
 After the script finishes, work through its printed checklist: review the diff,
 update the README's "up to Swift X" claim if the supported version moved, and —

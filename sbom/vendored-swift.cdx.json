@@ -1,0 +1,87 @@
+{
+  "bomFormat": "CycloneDX",
+  "specVersion": "1.5",
+  "version": 1,
+  "metadata": {
+    "component": {
+      "type": "library",
+      "bom-ref": "multi-demangle-vendored-swift",
+      "name": "multi-demangle-vendored-swift"
+    }
+  },
+  "components": [
+    {
+      "type": "library",
+      "bom-ref": "pkg:github/swiftlang/swift@swift-6.4.3-RELEASE",
+      "group": "swiftlang",
+      "name": "swift",
+      "version": "6.4.3",
+      "description": "Swift demangler sources vendored in vendor/swift",
+      "licenses": [
+        {
+          "expression": "Apache-2.0 WITH Swift-exception"
+        }
+      ],
+      "purl": "pkg:github/swiftlang/swift@swift-6.4.3-RELEASE",
+      "externalReferences": [
+        {
+          "type": "vcs",
+          "url": "https://github.com/swiftlang/swift"
+        }
+      ],
+      "pedigree": {
+        "commits": [
+          {
+            "uid": "51bb1b87378c36f0b1dc9cfbb5491d6bb4af3ac2",
+            "url": "https://github.com/swiftlang/swift/commit/51bb1b87378c36f0b1dc9cfbb5491d6bb4af3ac2"
+          }
+        ]
+      }
+    },
+    {
+      "type": "library",
+      "bom-ref": "pkg:github/swiftlang/llvm-project@swift-6.4.3-RELEASE",
+      "group": "swiftlang",
+      "name": "llvm-project",
+      "version": "6.4.3",
+      "description": "LLVM headers vendored in vendor/swift from the Swift fork of LLVM",
+      "licenses": [
+        {
+          "expression": "Apache-2.0 WITH LLVM-exception"
+        }
+      ],
+      "purl": "pkg:github/swiftlang/llvm-project@swift-6.4.3-RELEASE",
+      "externalReferences": [
+        {
+          "type": "vcs",
+          "url": "https://github.com/swiftlang/llvm-project"
+        }
+      ],
+      "pedigree": {
+        "commits": [
+          {
+            "uid": "fb5f84d903a3b4e7aea15cd5666598a46f56c833",
+            "url": "https://github.com/swiftlang/llvm-project/commit/fb5f84d903a3b4e7aea15cd5666598a46f56c833"
+          }
+        ]
+      }
+    }
+  ],
+  "dependencies": [
+    {
+      "ref": "multi-demangle-vendored-swift",
+      "dependsOn": [
+        "pkg:github/swiftlang/swift@swift-6.4.3-RELEASE"
+      ]
+    },
+    {
+      "ref": "pkg:github/swiftlang/swift@swift-6.4.3-RELEASE",
+      "dependsOn": [
+        "pkg:github/swiftlang/llvm-project@swift-6.4.3-RELEASE"
+      ]
+    },
+    {
+      "ref": "pkg:github/swiftlang/llvm-project@swift-6.4.3-RELEASE"
+    }
+  ]
+}

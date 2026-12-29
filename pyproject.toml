@@ -1,5 +1,5 @@
 [build-system]
-requires = ["maturin>=1.10,<2.0"]
+requires = ["maturin>=1.12,<2.0"]
 build-backend = "maturin"
 
 [project]
@@ -40,3 +40,8 @@ include = [{ path = "vendor/**/*", format = "sdist" }]
 # out and ships a wheel with no `PyInit_multi_demangle`. Declaring the feature
 # here fixes every maturin-driven build, sdist ones included.
 features = ["extension-module"]
+
+# Maturin writes the SBOM of the Rust crates itself. The vendored Swift and LLVM
+# C++ sources are described separately, see scripts/generate-swift-sbom.py.
+[tool.maturin.sbom]
+include = ["sbom/vendored-swift.cdx.json"]

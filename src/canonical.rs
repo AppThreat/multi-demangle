@@ -289,8 +289,8 @@ fn compact_spaces(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     let mut space = false;
     for word in text.split(' ') {
-        let word = word.strip_suffix("*const").map_or(word, |head| head);
-        let word = word.strip_suffix("*mut").map_or(word, |head| head);
+        let word = word.strip_suffix("*const").unwrap_or(word);
+        let word = word.strip_suffix("*mut").unwrap_or(word);
         if matches!(word, "mut" | "dyn" | "") {
             continue;
         }
