@@ -1,0 +1,43 @@
+.github/workflows/CI.yml
+  s_00bfb59b6c85a5::t_50c7801f7b48b3 149-154,181,185-199,227-234,238-245,269,274,276,278,282-288,311,315,317-318,322-328,384-451,456
+README.md
+  s_00bfb59b6c85a5::t_f6bf96a591e1d6 485-503,685-695
+pyproject.toml
+  s_00bfb59b6c85a5::t_5a55d0af110b62 2,42-47
+python/multi_demangle/__init__.pyi
+  s_00bfb59b6c85a5::t_ffb903d50ee7bf 2,7,10,12,20,25,28,30
+python/multi_demangle/multi_demangle.pyi
+  s_00bfb59b6c85a5::t_88127594b534cc 74-80,83-85
+python/tests/test_batch.py
+  s_00bfb59b6c85a5::t_6def97241d0ccc 1-167
+python/tests/test_sbom.py
+  s_00bfb59b6c85a5::t_c9d44957830677 1-22
+sbom/vendored-swift.cdx.json
+  s_00bfb59b6c85a5::t_20457bd334069f 1-87
+scripts/generate-swift-sbom.py
+  s_00bfb59b6c85a5::t_1dd0367147d246 1-99
+scripts/sync-swift.sh
+  s_00bfb59b6c85a5::t_300b5c4aa07778 68,411-419,460-461,466-468,506
+src/canonical.rs
+  s_00bfb59b6c85a5::t_4c3ff0bdf4add4 292-293
+src/lib.rs
+  s_00bfb59b6c85a5::t_9c9185845f6df4 71-72,78,1374-1375,1378-1380,1382-1383,1404-1427,1441,1464,1466-1467,1693-1695,1697-1698,1702-1704,1717-1720,1898-1917,1945,1951,2027-2056,2096-2101,2105,2150,2279-2286,2289-2313,2315-2328
+vendor/swift/README.md
+  s_00bfb59b6c85a5::t_6df332d03eb1e4 32-34
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "df19b22610b39d354a407df74dd4b3b2fe1ec041",
+  "prompts": {},
+  "sessions": {
+    "s_00bfb59b6c85a5": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "4eef9b03-3525-49a1-9df8-8548843708b3",
+        "model": "unknown"
+      },
+      "human_author": "Team AppThreat <cloud@appthreat.com>"
+    }
+  }
+}
