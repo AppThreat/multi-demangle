@@ -1,0 +1,41 @@
+README.md
+  s_0683cc2ca4b79a::t_8704946ac3537a 472-499,540
+python/multi_demangle/__init__.pyi
+  s_00bfb59b6c85a5::t_51f976d7d9331a 4,17
+python/multi_demangle/multi_demangle.pyi
+  s_00bfb59b6c85a5::t_5666626d5db847 74
+python/tests/test_canonical.py
+  s_0683cc2ca4b79a::t_d0fab118de3318 1-38
+src/canonical.rs
+  s_00bfb59b6c85a5::t_51a9bedbeec2a6 1-718
+src/lib.rs
+  s_00bfb59b6c85a5::t_5f7c26946d8f15 82,87,89,1599-1600,1613-1615,1871-1879
+src/main.rs
+  s_00bfb59b6c85a5::t_7b4d45c42de0b1 24-25,79-86,181,192-197,712,745,760,784
+tests/test_cli.rs
+  s_0683cc2ca4b79a::t_d420c2370ed7c9 405-425
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "8a369da2a324191f649993a16ecd7b7626eb5fdd",
+  "prompts": {},
+  "sessions": {
+    "s_00bfb59b6c85a5": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "4eef9b03-3525-49a1-9df8-8548843708b3",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Team AppThreat <cloud@appthreat.com>"
+    },
+    "s_0683cc2ca4b79a": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "a61d5635-5f7b-46af-a08f-0eeeeead3b9e",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Team AppThreat <cloud@appthreat.com>"
+    }
+  }
+}
