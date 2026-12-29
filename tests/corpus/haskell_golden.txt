@@ -1,0 +1,14 @@
+# Golden tier: checked by hand against the encoding in src/haskell.rs.
+# Sources of the symbols: opt-in-languages-provenance.txt.
+base_GHCziBase_map_info	base:GHC.Base.map
+base_GHCziNum_zdfNumIntzuzdczp_info	base:GHC.Num.$fNumInt_$c+
+base_GHCziInt_I64zh_con_info	base:GHC.Int.I64#
+base_ControlziMonadziFail_CZCMonadFail_con_info	base:Control.Monad.Fail.C:MonadFail
+base_DataziMonoid_zdwzdcsconcat_info	base:Data.Monoid.$w$csconcat
+base_SystemziInfo_compilerName1_bytes	base:System.Info.compilerName1
+base_DataziSemigroupziInternal_zdfMonoidEndo_closure	base:Data.Semigroup.Internal.$fMonoidEndo
+ghczmprim_GHCziTupleziPrim_Z2T_con_info	ghc-prim:GHC.Tuple.Prim.(,)
+containerszm0zi6zi8zminplace_DataziMapziInternal_Tip_closure	containers-0.6.8-inplace:Data.Map.Internal.Tip
+bytestringzm0zi12zi1zi0zminplace_DataziByteStringziShortziInternal_packCStringLen1_closure	bytestring-0.12.1.0-inplace:Data.ByteString.Short.Internal.packCStringLen1
+X11zm1zi10zi3zm8rXdWyAF5TwIKmAD9c8nqH_GraphicsziX11ziTypes_button1_closure	X11-1.10.3-8rXdWyAF5TwIKmAD9c8nqH:Graphics.X11.Types.button1
+X11zm1zi10zi3zm8rXdWyAF5TwIKmAD9c8nqH_GraphicsziX11ziXlibziExtras_zdfldZCAnyEventZCevzueventzutype_info	X11-1.10.3-8rXdWyAF5TwIKmAD9c8nqH:Graphics.X11.Xlib.Extras.$fld:AnyEvent:ev_event_type

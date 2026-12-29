@@ -11,9 +11,13 @@
 //!   form — explicit-request-only (`features = ["fortran"]`)
 //! - Kotlin/Native (`features = ["kotlin-native"]`)
 //! - Ada / GNAT — explicit-request-only (`features = ["ada"]`)
+//! - Nim, C and C++ backends, explicit-request-only (`features = ["nim"]`)
+//! - OCaml native code, explicit-request-only (`features = ["ocaml"]`)
+//! - Haskell (GHC), explicit-request-only (`features = ["haskell"]`)
+//! - JNI native method names, explicit-request-only (`features = ["jni"]`)
 //! - ObjC (selectors plus runtime metadata symbol detection)
 //!
-//! # Ada and Fortran are opt-in
+//! # Opt-in languages
 //!
 //! Every other scheme above has a reserved prefix (`_Z`, `_R`, `$s`, `_D`,
 //! `kfun:`, `?`) that no ordinary C symbol produces, so detecting it by shape
@@ -25,10 +29,15 @@
 //! guessing wrong is destructive: it rewrites a correct name into a
 //! plausible-looking wrong one instead of leaving it alone.
 //!
-//! Both are therefore reached only through [`demangle_as`] (or `--language`
-//! on the CLI, or `language=` from Python); [`detect_language`],
-//! [`looks_mangled`], [`classify_symbol`], and [`Demangle::demangle`] never
-//! claim them.
+//! Nim, OCaml, Haskell and JNI are in the same position. Their names are
+//! ordinary C identifiers too: `toHex__pureZstrutils_u2107`, `camlList__map_1`,
+//! `base_GHCziBase_map_info` and `Java_pkg_Class_method` have no character or
+//! prefix that C code cannot use.
+//!
+//! All six are therefore reached only through [`demangle_as`] (or `--language`
+//! on the CLI, or `language=` from Python), so the caller must already know
+//! which language a symbol comes from. [`detect_language`], [`looks_mangled`],
+//! [`classify_symbol`], and [`Demangle::demangle`] never claim them.
 //!
 //! As the demangling schemes for the languages are different, the supported demangling features are
 //! inconsistent. For example, argument types were not encoded in legacy Rust mangling and thus not
@@ -82,8 +91,12 @@ mod ada;
 mod canonical;
 mod dlang;
 mod fortran;
+mod haskell;
 mod hygiene;
+mod jni;
 mod kotlin_native;
+mod nim;
+mod ocaml;
 pub(crate) mod structured;
 mod type_names;
 
@@ -433,6 +446,50 @@ fn try_demangle_ada(ident: &str, opts: DemangleOptions) -> Option<String> {
 
 #[cfg(not(feature = "ada"))]
 fn try_demangle_ada(_ident: &str, _opts: DemangleOptions) -> Option<String> {
+    None
+}
+
+/// Demangles Nim symbols.
+#[cfg(feature = "nim")]
+fn try_demangle_nim(ident: &str, opts: DemangleOptions) -> Option<String> {
+    nim::demangle(ident, opts)
+}
+
+#[cfg(not(feature = "nim"))]
+fn try_demangle_nim(_ident: &str, _opts: DemangleOptions) -> Option<String> {
+    None
+}
+
+/// Demangles OCaml symbols.
+#[cfg(feature = "ocaml")]
+fn try_demangle_ocaml(ident: &str, opts: DemangleOptions) -> Option<String> {
+    ocaml::demangle(ident, opts)
+}
+
+#[cfg(not(feature = "ocaml"))]
+fn try_demangle_ocaml(_ident: &str, _opts: DemangleOptions) -> Option<String> {
+    None
+}
+
+/// Demangles Haskell (GHC) symbols.
+#[cfg(feature = "haskell")]
+fn try_demangle_haskell(ident: &str, opts: DemangleOptions) -> Option<String> {
+    haskell::demangle(ident, opts)
+}
+
+#[cfg(not(feature = "haskell"))]
+fn try_demangle_haskell(_ident: &str, _opts: DemangleOptions) -> Option<String> {
+    None
+}
+
+/// Demangles JNI symbols.
+#[cfg(feature = "jni")]
+fn try_demangle_jni(ident: &str, opts: DemangleOptions) -> Option<String> {
+    jni::demangle(ident, opts)
+}
+
+#[cfg(not(feature = "jni"))]
+fn try_demangle_jni(_ident: &str, _opts: DemangleOptions) -> Option<String> {
     None
 }
 
@@ -1155,7 +1212,7 @@ impl Demangle for Name<'_> {
             Language::Swift => try_demangle_swift(self.as_str(), opts),
             Language::D => try_demangle_dlang(self.as_str(), opts),
             // Unknown languages may still use one of the string-named
-            // schemes: Scala Native or Kotlin/Native. Ada and Fortran are
+            // schemes: Scala Native or Kotlin/Native. The opt-in languages are
             // absent by design — their manglings are flat identifier shapes
             // that fit ordinary C symbols just as well, so they are demangled
             // only when the caller names the language. This matches
@@ -1234,7 +1291,8 @@ pub fn demangle_one(sym: &str, opts: DemangleOptions) -> Cow<'_, str> {
 ///
 /// `language` is one of the short names accepted by [`detect_language`]
 /// (`"cpp"`, `"rust"`, `"swift"`, `"objc"`, `"objcpp"`, `"d"`, `"fortran"`,
-/// `"kotlin-native"`, `"ada"`, `"scala-native"`). This is the
+/// `"kotlin-native"`, `"ada"`, `"scala-native"`, `"nim"`, `"ocaml"`,
+/// `"haskell"`, `"jni"`). This is the
 /// explicit-request entry point: unlike auto-detection it reaches the
 /// conservative corners of a scheme — for example Fortran's plain g77 form
 /// `name_`, which auto-detection never claims because it collides with any C
@@ -1269,6 +1327,10 @@ pub fn demangle_as(language: &str, symbol: &str, opts: DemangleOptions) -> Optio
         "fortran" => try_demangle_fortran_explicit(symbol, opts),
         "kotlin-native" => try_demangle_kotlin_native(symbol, opts),
         "ada" => try_demangle_ada(symbol, opts),
+        "nim" => try_demangle_nim(symbol, opts),
+        "ocaml" => try_demangle_ocaml(symbol, opts),
+        "haskell" => try_demangle_haskell(symbol, opts),
+        "jni" => try_demangle_jni(symbol, opts),
         "scala-native" => try_demangle_scala_native(symbol, opts),
         _ => None,
     }
@@ -1500,6 +1562,10 @@ mod corpus_invariants {
             // chain does.
             "fortran" => fortran::parse_module_symbol(sym).is_some(),
             "ada" => try_demangle_ada(sym, DemangleOptions::name_only()).is_some(),
+            "nim" => try_demangle_nim(sym, DemangleOptions::name_only()).is_some(),
+            "ocaml" => try_demangle_ocaml(sym, DemangleOptions::name_only()).is_some(),
+            "haskell" => try_demangle_haskell(sym, DemangleOptions::name_only()).is_some(),
+            "jni" => try_demangle_jni(sym, DemangleOptions::name_only()).is_some(),
             other => unreachable!("unknown backend {other}"),
         }
     }
@@ -1564,7 +1630,7 @@ mod corpus_invariants {
     }
 
     /// Negative testing, as called out by the plan: no Rust, C++, or Swift
-    /// symbol may be claimed by Ada or Fortran. Subsumed by the pairwise
+    /// symbol may be claimed by an opt-in backend. Subsumed by the pairwise
     /// invariant above, but asserted separately so a violation names the
     /// dangerous predicate directly.
     #[test]
@@ -1572,7 +1638,7 @@ mod corpus_invariants {
         let mut violations = Vec::new();
         for lang in ["cpp", "rust", "swift"] {
             for sym in corpus(lang) {
-                for claimant in ["ada", "fortran"] {
+                for claimant in ["ada", "fortran", "nim", "ocaml", "haskell", "jni"] {
                     if claims(claimant, &sym) {
                         violations.push(format!("{claimant} claims {lang} symbol {sym}"));
                     }
@@ -1581,7 +1647,7 @@ mod corpus_invariants {
         }
         assert!(
             violations.is_empty(),
-            "Ada/Fortran false positives:\n{}",
+            "opt-in backend false positives:\n{}",
             violations.join("\n")
         );
     }
@@ -1615,8 +1681,9 @@ use pyo3::prelude::*;
 ///
 /// `demangle_symbol` and `demangle_symbols` take a keyword-only `language=`
 /// that skips detection and demangles as that language. It is the only way
-/// to reach Ada and Fortran, whose manglings are flat identifier shapes that
-/// describe ordinary C symbols just as well and so are never auto-detected.
+/// to reach Ada, Fortran, Nim, OCaml, Haskell and JNI, whose manglings are
+/// flat identifier shapes that describe ordinary C symbols just as well and so
+/// are never auto-detected. The caller must already know the language.
 /// - `demangle_type_name(name)`: a C++ RTTI type name, or `None`.
 /// - `looks_mangled(mangled)` — cheap prefix-based mangling check.
 /// - `normalize_symbol(mangled, normalizer=None)` — apply hygiene passes.
@@ -1752,7 +1819,7 @@ mod multi_demangle {
     ) -> Cow<'a, str> {
         // An explicit language bypasses detection entirely, which is the only
         // way to reach the schemes that are too ambiguous to auto-detect
-        // (Ada, Fortran).
+        // (Ada, Fortran, Nim, OCaml, Haskell, JNI).
         if let Some(language) = language {
             return match demangle_as(language, sym, opts) {
                 Some(demangled) => Cow::Owned(demangled),
@@ -1779,8 +1846,9 @@ mod multi_demangle {
     ///
     /// Pass `language` to skip detection and demangle as that language
     /// (`"cpp"`, `"rust"`, `"swift"`, `"objc"`, `"objcpp"`, `"d"`,
-    /// `"kotlin-native"`, `"scala-native"`, `"ada"`, `"fortran"`). This is
-    /// the only way to demangle Ada and Fortran: their manglings are flat
+    /// `"kotlin-native"`, `"scala-native"`, `"ada"`, `"fortran"`, `"nim"`,
+    /// `"ocaml"`, `"haskell"`, `"jni"`). This is the only way to demangle
+    /// Ada, Fortran, Nim, OCaml, Haskell and JNI: their manglings are flat
     /// identifier shapes (`pkg__sub`, `mod_mp_proc`) that describe ordinary
     /// C symbols just as well, so auto-detection never claims them. Use it
     /// when you already know the binary's source language; a symbol the

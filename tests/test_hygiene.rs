@@ -44,6 +44,11 @@ fn test_looks_mangled() {
     assert!(!looks_mangled("ada__exceptions__raiseXn"));
     assert!(!looks_mangled("__my_module_MOD_my_proc"));
     assert!(!looks_mangled("my_module_mp_my_proc_"));
+    // So are Nim, OCaml, Haskell, and JNI.
+    assert!(!looks_mangled("toHex__pureZstrutils_u2107"));
+    assert!(!looks_mangled("camlStdlib__List.map_270"));
+    assert!(!looks_mangled("base_GHCziBase_map_info"));
+    assert!(!looks_mangled("Java_com_example_Native_1Lib_plain"));
     // Partial legacy Rust escapes (the upstream consumer gates on `$LT$`).
     assert!(looks_mangled("impl$LT$T$GT$display"));
 
@@ -96,6 +101,10 @@ fn test_detect_language() {
     assert_eq!(detect_language("__my_module_MOD_my_proc"), None);
     assert_eq!(detect_language("my_module_mp_my_proc_"), None);
     assert_eq!(detect_language("init_"), None);
+    assert_eq!(detect_language("toHex__pureZstrutils_u2107"), None);
+    assert_eq!(detect_language("camlStdlib__List.map_270"), None);
+    assert_eq!(detect_language("base_GHCziBase_map_info"), None);
+    assert_eq!(detect_language("Java_com_example_Native_1Lib_plain"), None);
     assert_eq!(detect_language("libc.so.6"), None);
     assert_eq!(detect_language("hello"), None);
 }

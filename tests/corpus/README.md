@@ -59,6 +59,10 @@ must not claim):
   (`MULTI_DEMANGLE_UPDATE_SNAPSHOTS=1 cargo test --test
   test_new_language_corpus`) reviewed like any snapshot update.
 
+The Nim, OCaml, Haskell, and JNI corpora are not collected by
+`contrib/collect-corpus.sh`; `opt-in-languages-provenance.txt` records where
+each of their symbols comes from.
+
 Splitting the tiers is deliberate: one undifferentiated pile of snapshots
 gets refreshes rubber-stamped, which is how a regression becomes an
 "expected output update".

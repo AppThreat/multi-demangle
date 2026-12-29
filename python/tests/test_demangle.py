@@ -459,6 +459,54 @@ def test_language_parameter_opts_into_ada_and_fortran():
     assert multi_demangle.demangle_symbol("libc.so.6", language="ada") == "libc.so.6"
 
 
+OPT_IN_CASES = [
+    ("nim", "toHex__pureZstrutils_u2107", "pure/strutils.toHex"),
+    ("ocaml", "camlStdlib__bytes__$2b$2b_2205", "Stdlib.bytes.++"),
+    ("haskell", "base_GHCziBase_map_info", "base:GHC.Base.map"),
+    ("jni", "Java_com_example_Native_1Lib_caf_000e9", "com.example.Native_Lib.café"),
+    (
+        "jni",
+        "Java_com_example_Native_1Lib_over___3J_3_3I",
+        "com.example.Native_Lib.over(long[], int[][])",
+    ),
+]
+
+
+@pytest.mark.parametrize("language,symbol,expected", OPT_IN_CASES)
+def test_nim_ocaml_haskell_jni_are_opt_in(language, symbol, expected):
+    assert multi_demangle.demangle_symbol(symbol) == symbol
+    assert multi_demangle.detect_language(symbol) is None
+    assert multi_demangle.demangle_symbol(symbol, language=language) == expected
+
+
+@pytest.mark.parametrize("language", ["nim", "ocaml", "haskell", "jni"])
+def test_nim_ocaml_haskell_jni_reject_malformed_input(language):
+    for symbol in (
+        "",
+        "_",
+        "caml",
+        "Java_",
+        "a__",
+        "_info",
+        "héllo__wörld_u1",
+        "camlÉ__x_1",
+        "base_GHC_z11fffffU_info",
+        "Java_a_0d8",
+        "libc.so.6",
+    ):
+        assert multi_demangle.demangle_symbol(symbol, language=language) == symbol
+
+
+def test_jni_name_only_drops_parameters():
+    symbol = "Java_p_q_r_A_f__ILjava_lang_String_2"
+    assert (
+        multi_demangle.demangle_symbol(
+            symbol, multi_demangle.DemangleOptions.name_only(), language="jni"
+        )
+        == "p.q.r.A.f"
+    )
+
+
 def test_language_parameter_on_batches():
     assert multi_demangle.demangle_symbols(
         ["__m_MOD_foo", "__m_MOD_bar", "not_a_symbol"], language="fortran"
