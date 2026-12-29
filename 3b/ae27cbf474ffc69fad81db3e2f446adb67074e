@@ -1,0 +1,64 @@
+tests/fixtures/nm_demangled.txt
+  s_00bfb59b6c85a5::t_cac8c798cb3950 4
+python/multi_demangle/multi_demangle.pyi
+  s_00bfb59b6c85a5::t_cac8c798cb3950 76
+python/tests/test_demangle.py
+  s_00bfb59b6c85a5::t_cac8c798cb3950 7-29
+README.md
+  s_00bfb59b6c85a5::t_cac8c798cb3950 130-158,414-423,576
+tests/test_type_names.rs
+  s_00bfb59b6c85a5::t_cac8c798cb3950 1-203
+fuzz/fuzz_targets/demangle.rs
+  s_00bfb59b6c85a5::t_cac8c798cb3950 39-41
+python/tests/test_structured.py
+  s_00bfb59b6c85a5::t_cac8c798cb3950 81-95
+Cargo.toml
+  s_00bfb59b6c85a5::t_cac8c798cb3950 70
+src/main.rs
+  s_00bfb59b6c85a5::t_cac8c798cb3950 24-25,72-82,349-382,764-766
+src/structured/mod.rs
+  s_00bfb59b6c85a5::t_cac8c798cb3950 256-277,279-282,302-311,517-546,549-587,590-604,1159-1160
+src/hygiene.rs
+  s_00bfb59b6c85a5::t_cac8c798cb3950 724-727,729
+python/multi_demangle/__init__.pyi
+  s_00bfb59b6c85a5::t_cac8c798cb3950 9,23
+src/structured/msvc.rs
+  s_00bfb59b6c85a5::t_cac8c798cb3950 218-222
+src/lib.rs
+  s_00bfb59b6c85a5::t_cac8c798cb3950 88,96,259-261,263-269,330-333,1620,1629-1630,1877-1884
+  s_00bfb59b6c85a5::t_651b70e60d6c6e 1885-1887
+tests/test_cli.rs
+  s_00bfb59b6c85a5::t_cac8c798cb3950 53-69
+  s_00bfb59b6c85a5::t_b5a97533d515c1 52
+tests/test_cpp.rs
+  s_00bfb59b6c85a5::t_cac8c798cb3950 79-106
+src/type_names.rs
+  s_00bfb59b6c85a5::t_cac8c798cb3950 1-162
+tests/test_structured.rs
+  s_00bfb59b6c85a5::t_cac8c798cb3950 275-278,280,287-348
+  s_00bfb59b6c85a5::t_dd6ebda49a4c8d 349
+Cargo.lock
+  s_00bfb59b6c85a5::t_74f0ac9fec34ef 165,167
+fuzz/Cargo.lock
+  s_00bfb59b6c85a5::t_51ac21e09982bc 88,90
+vendor/msvc-demangler/PATCH.md
+  s_00bfb59b6c85a5::t_158431f2463262 5,25-38,43
+vendor/msvc-demangler/src/lib.rs
+  s_00bfb59b6c85a5::t_4e2cbb35352da7 486-495,498-504,514-533,535-538,901,906,909,914,922-923,928-929,934-938,944,952,968,974-975,977,988-989,991,998,1004,1009,1017-1018,1020,1372-1376,1452,1525-1526,1566,1573,1580,1622-1625,2417-2419
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "3bae27cbf474ffc69fad81db3e2f446adb67074e",
+  "prompts": {},
+  "sessions": {
+    "s_00bfb59b6c85a5": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "4eef9b03-3525-49a1-9df8-8548843708b3",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Team AppThreat <cloud@appthreat.com>"
+    }
+  }
+}
