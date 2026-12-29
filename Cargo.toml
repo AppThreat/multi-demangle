@@ -1,6 +1,6 @@
 [package]
 name = "multi-demangle"
-version = "2.1.2"
+version = "2.2.0"
 license = "MIT"
 authors = [
     "Team AppThreat <cloud@appthreat.com>"
@@ -40,15 +40,19 @@ required-features = ["cli"]
 [features]
 extension-module = ["dep:pyo3", "pyo3/extension-module"]
 cli = ["dep:clap"]
-default = ["ada", "cli", "codewarrior", "cpp", "dlang", "fortran", "gnuv2", "kotlin-native", "msvc", "rust", "scala-native", "swift"]
+default = ["ada", "cli", "codewarrior", "cpp", "dlang", "fortran", "gnuv2", "haskell", "jni", "kotlin-native", "msvc", "nim", "ocaml", "rust", "scala-native", "swift"]
 ada = []
 codewarrior = ["cwdemangle"]
 cpp = ["cpp_demangle"]
 dlang = []
 fortran = []
 gnuv2 = ["gnuv2_demangle"]
+haskell = []
+jni = []
 kotlin-native = []
 msvc = ["msvc-demangler"]
+nim = []
+ocaml = []
 rust = ["rustc-demangle"]
 scala-native = ["scala_native_demangle"]
 swift = ["cc"]
@@ -67,7 +71,7 @@ clap = { version = "4.5", optional = true, default-features = false, features = 
     "suggestions",
 ] }
 cwdemangle = { version = "1.0.0", optional = true }
-cpp_demangle = { version = "0.5.1", optional = true }
+cpp_demangle = { version = "0.6.0", optional = true }
 gnuv2_demangle = { version = "0.4.0", optional = true }
 msvc-demangler = { version = "0.11.0", optional = true }
 rustc-demangle = { version = "0.1.28", optional = true }

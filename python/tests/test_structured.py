@@ -78,6 +78,21 @@ def test_cpp_vtable_kind():
     assert d["name"] == "__class_type_info"
 
 
+@pytest.mark.parametrize(
+    "symbol,kind,namespace,name",
+    [
+        ("_ZTS3Foo", "type_info", [], "Foo"),
+        ("_ZTTN2ns3FooE", "virtual_table", ["ns"], "Foo"),
+        ("_ZThn8_N3foo3barEv", "method_thunk", ["foo"], "bar"),
+        ("_ZGRN3foo1xE_", "static_variable", ["foo"], "x"),
+        (".?AVFoo@bar@@", "type_info", ["bar"], "Foo"),
+    ],
+)
+def test_cpp_special_names(symbol, kind, namespace, name):
+    d = _dict(symbol)
+    assert (d["kind"], d["namespace"], d["name"]) == (kind, namespace, name)
+
+
 def test_swift_generic_method():
     d = _dict("$s8mangling12GenericUnionO3FooyACyxGSicAEmlF")
     assert d["language"] == "swift"
@@ -179,3 +194,28 @@ def test_options_argument_is_honored():
 
 if __name__ == "__main__":
     pytest.main([__file__])
+
+
+def test_v0_generic_method_name():
+    d = _dict(
+        "__RINvMsk_NtCsknDr5v74dwp_5alloc3vecINtB6_3VechE14extend_trustedINtNtNtNt"
+        "CsaHfKWZq67oM_4core4iter8adapters3map3MapINtNtNtB17_3ops5range5Rangeh"
+        "ENCNvCshzMH9ZJLpRX_1r5apply0EEB2j_"
+    )
+    assert d["namespace"] == ["alloc", "vec", "Vec<u8>"]
+    assert d["name"] == "extend_trusted"
+    assert d["kind"] == "method"
+    assert d["is_generic"] is True
+    assert d["template_args"][0] == "u8"
+    assert d["template_args"][1].startswith("core::iter::adapters::map::Map<")
+
+
+def test_v0_drop_glue():
+    d = _dict(
+        "__RINvNtCsaHfKWZq67oM_4core3ptr9drop_glueNtNtNtCsknDr5v74dwp_5alloc3vec"
+        "15set_len_on_drop12SetLenOnDropECshzMH9ZJLpRX_1r"
+    )
+    assert d["namespace"] == ["core", "ptr"]
+    assert d["name"] == "drop_glue"
+    assert d["kind"] == "glue"
+    assert d["is_generic"] is True

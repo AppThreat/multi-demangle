@@ -50,6 +50,24 @@ fn arg_mode_demangles_each_argument() {
 }
 
 #[test]
+#[cfg(all(feature = "cpp", feature = "msvc"))]
+fn types_flag() {
+    let out = run(
+        &["--types", "N3foo3barE", "*3Foo", ".PEAVFoo@@", "3Foox"],
+        None,
+    );
+    assert_eq!(out.status, 0);
+    assert_eq!(out.stdout, "foo::bar\nFoo\nclass Foo *\n3Foox\n");
+
+    // A line of stdin is decoded only as a whole, so words in prose stay.
+    let out = run(&["--types"], Some("  PKc\n.?AUFoo@@\r\ni am here\n"));
+    assert_eq!(out.stdout, "  char const*\nstruct Foo\r\ni am here\n");
+
+    let out = run(&["--types", "--structured", "i"], None);
+    assert_ne!(out.status, 0);
+}
+
+#[test]
 fn name_only_flag() {
     let out = run(&["-n", "_Z1hic"], None);
     assert_eq!(out.stdout, "h\n");
@@ -262,6 +280,10 @@ fn list_languages_prints_languages() {
         "fortran",
         "kotlin-native",
         "ada",
+        "nim",
+        "ocaml",
+        "haskell",
+        "jni",
     ] {
         assert!(
             out.stdout.contains(language),
@@ -295,6 +317,10 @@ fn ada_and_fortran_need_an_explicit_language() {
     for symbol in [
         "ada__exceptions__last_chance_handlerXn",
         "__my_module_MOD_my_proc",
+        "toHex__pureZstrutils_u2107",
+        "camlStdlib__List.map_270",
+        "base_GHCziBase_map_info",
+        "Java_com_example_Native_1Lib_plain",
     ] {
         let out = run(&[symbol], None);
         assert_eq!(out.stdout, format!("{symbol}\n"), "for {symbol}");
@@ -307,6 +333,14 @@ fn ada_and_fortran_need_an_explicit_language() {
             "ada.exceptions.last_chance_handler",
         ),
         ("fortran", "__my_module_MOD_my_proc", "my_module::my_proc"),
+        ("nim", "toHex__pureZstrutils_u2107", "pure/strutils.toHex"),
+        ("ocaml", "camlStdlib__List.map_270", "Stdlib.List.map"),
+        ("haskell", "base_GHCziBase_map_info", "base:GHC.Base.map"),
+        (
+            "jni",
+            "Java_p_q_r_A_f__ILjava_lang_String_2",
+            "p.q.r.A.f(int, java.lang.String)",
+        ),
     ] {
         let out = run(&["--language", language, symbol], None);
         assert_eq!(out.status, 0, "for {symbol}");
@@ -401,4 +435,25 @@ fn corpus_cpp_symbol_demangles_via_cli() {
         "unexpected: {}",
         out.stdout
     );
+}
+
+#[test]
+fn canonical_flag_prints_canonical_names() {
+    let out = run(
+        &[
+            "--canonical",
+            "_ZN3std2io4Read11read_to_end17hb85a0f6802e14499E",
+            "_Z1hic@GLIBC_2.2.5",
+            "libc.so.6",
+        ],
+        None,
+    );
+    assert_eq!(out.status, 0);
+    assert_eq!(out.stdout, "std::io::Read::read_to_end\nh\nlibc.so.6\n");
+
+    let out = run(&["--canonical"], Some("0001 T _ZN3foo3barEv\n"));
+    assert_eq!(out.stdout, "0001 T foo::bar\n");
+
+    let out = run(&["--canonical", "--structured", "x"], None);
+    assert_ne!(out.status, 0);
 }

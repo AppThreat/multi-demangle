@@ -272,20 +272,79 @@ fn cpp_vtable_typeinfo_and_thunks() {
 
     let thunk = structured("_ZThn8_N3foo3barEv");
     assert_eq!(thunk.kind, DemangledKind::MethodThunk);
-    // Known limitation: without a reachable Itanium AST the thunk's target
-    // identity is not extracted — the name stays the full brace rendering
-    // ({virtual override thunk(...)}), only the kind is classified.
-    assert_eq!(
-        thunk.name,
-        "{virtual override thunk({offset(-8)}, foo::bar())}"
-    );
+    assert_eq!(thunk.display, "non-virtual thunk to foo::bar()");
+    assert_eq!(thunk.namespace, ["foo"]);
+    assert_eq!(thunk.name, "bar");
+    assert_eq!(thunk.parameters, Some(Vec::new()));
 
-    // Typeinfo symbols do not demangle in this cpp_demangle version, so the
-    // structured API declines them just like `demangle` does.
+    // The length prefix overruns the symbol, so this is not a valid name.
     assert_eq!(
         Name::from("_ZTI4Foo").demangle_structured(DemangleOptions::complete()),
         None
     );
+}
+
+#[test]
+fn cpp_special_names_describe_the_entity() {
+    use DemangledKind::{Function, MethodThunk, StaticVariable, TypeInfo, VirtualTable};
+
+    let cases: &[(&str, DemangledKind, &[&str], &str)] = &[
+        ("_ZTVN2ns3FooE", VirtualTable, &["ns"], "Foo"),
+        ("_ZTTN2ns3FooE", VirtualTable, &["ns"], "Foo"),
+        // Construction vtable for B-in-D.
+        ("_ZTC1D0_1B", VirtualTable, &[], "B"),
+        ("_ZTI3Foo", TypeInfo, &[], "Foo"),
+        ("_ZTS3Foo", TypeInfo, &[], "Foo"),
+        ("__ZTSN2ns3FooE", TypeInfo, &["ns"], "Foo"),
+        ("_ZTIPKc", TypeInfo, &[], "char const*"),
+        ("_ZTIM3Fooi", TypeInfo, &[], "int Foo::*"),
+        ("_ZThn8_N3foo3barEv", MethodThunk, &["foo"], "bar"),
+        ("_ZTv0_n24_N3foo3barEv", MethodThunk, &["foo"], "bar"),
+        ("_ZTch0_h8_N3foo5cloneEv", MethodThunk, &["foo"], "clone"),
+        ("_ZThn8_N3foo3barEv.cold", MethodThunk, &["foo"], "bar"),
+        ("_ZGVZ3foovE1x", StaticVariable, &["foo()"], "x"),
+        ("_ZGRN3foo1xE_", StaticVariable, &["foo"], "x"),
+        ("_ZGRN3foo1xE0_", StaticVariable, &["foo"], "x"),
+        ("_ZTHN3Foo1xE", Function, &["Foo"], "x"),
+        ("_ZTWN3Foo1xE", Function, &["Foo"], "x"),
+    ];
+    for (symbol, kind, namespace, name) in cases {
+        for options in [DemangleOptions::complete(), DemangleOptions::name_only()] {
+            let info = Name::from(*symbol)
+                .demangle_structured(options)
+                .expect("structured demangling succeeds");
+            assert_eq!(info.kind, *kind, "{symbol}");
+            assert_eq!(info.namespace, *namespace, "{symbol}");
+            assert_eq!(info.name, *name, "{symbol}");
+        }
+    }
+
+    let templated = structured("_ZTSN2ns3BarIiEE");
+    assert_eq!(templated.name, "Bar");
+    assert_eq!(templated.template_args, Some(vec!["int".to_string()]));
+
+    let thunk = structured("_ZThn8_N3foo3barIiEEvv");
+    assert_eq!(thunk.name, "bar");
+    assert_eq!(thunk.return_type.as_deref(), Some("void"));
+}
+
+#[test]
+#[cfg(feature = "msvc")]
+fn msvc_empty_name_beside_multibyte_text_does_not_panic() {
+    Name::from("?@é@@3PEAHA").demangle_structured(DemangleOptions::complete());
+}
+
+#[test]
+#[cfg(feature = "msvc")]
+fn msvc_type_descriptor_name() {
+    let info = structured(".?AV?$vec@H@std@@");
+    assert_eq!(info.kind, DemangledKind::TypeInfo);
+    assert_eq!(info.display, "class std::vec<int>");
+    assert_eq!(info.simple, "std::vec<int>");
+    assert_eq!(info.namespace, ["std"]);
+    assert_eq!(info.name, "vec");
+    assert_eq!(info.template_args, Some(vec!["int".to_string()]));
+    assert_eq!(info.parameters, None);
 }
 
 #[test]
@@ -653,4 +712,139 @@ fn simple_is_always_name_only() {
         .unwrap();
     // With name-only options the display itself is the simple rendering.
     assert_eq!(name_only.display, name_only.simple);
+}
+
+// --- Rust v0: turbofish, qualified self types, closures, and glue ---
+
+/// Checks the identity fields of a structured view.
+fn check(symbol: &str, namespace: &[&str], name: &str, kind: DemangledKind) {
+    let info = structured(symbol);
+    assert_eq!(info.namespace, namespace, "{symbol}");
+    assert_eq!(info.name, name, "{symbol}");
+    assert_eq!(info.kind, kind, "{symbol}");
+}
+
+#[test]
+fn rust_v0_generic_method() {
+    let info = structured("__RINvMsk_NtCsknDr5v74dwp_5alloc3vecINtB6_3VechE14extend_trustedINtNtNtNtCsaHfKWZq67oM_4core4iter8adapters3map3MapINtNtNtB17_3ops5range5RangehENCNvCshzMH9ZJLpRX_1r5apply0EEB2j_");
+    assert_eq!(info.namespace, ["alloc", "vec", "Vec<u8>"]);
+    assert_eq!(info.name, "extend_trusted");
+    assert_eq!(info.kind, DemangledKind::Method);
+    assert!(info.is_generic);
+    assert_eq!(
+        info.template_args,
+        Some(vec![
+            "u8".to_string(),
+            "core::iter::adapters::map::Map<core::ops::range::Range<u8>, r::apply::{closure#0}>"
+                .to_string(),
+        ])
+    );
+}
+
+#[test]
+fn rust_v0_drop_glue() {
+    let info = structured("__RINvNtCsaHfKWZq67oM_4core3ptr9drop_glueNtNtNtCsknDr5v74dwp_5alloc3vec15set_len_on_drop12SetLenOnDropECshzMH9ZJLpRX_1r");
+    assert_eq!(info.namespace, ["core", "ptr"]);
+    assert_eq!(info.name, "drop_glue");
+    assert_eq!(info.kind, DemangledKind::Glue);
+    assert!(info.is_generic);
+
+    check(
+        "__RINvNtCsaHfKWZq67oM_4core3ptr9drop_glueINtNtCsknDr5v74dwp_5alloc3vec3VecNtCs9DbOb13bQKr_1s1DEEB1a_",
+        &["core", "ptr"],
+        "drop_glue",
+        DemangledKind::Glue,
+    );
+}
+
+#[test]
+fn rust_v0_generic_functions() {
+    let info = structured("__RINvCs9DbOb13bQKr_1s3cg2Kb1_Kln3_Kc78_EB2_");
+    assert_eq!(info.namespace, ["s"]);
+    assert_eq!(info.name, "cg2");
+    assert_eq!(info.kind, DemangledKind::Function);
+    assert_eq!(
+        info.template_args,
+        Some(vec![
+            "true".to_string(),
+            "-3".to_string(),
+            "'x'".to_string()
+        ])
+    );
+
+    // The `->` of a function pointer argument closes no bracket.
+    let info = structured("__RINvCs9DbOb13bQKr_1s3genFhEhEB2_");
+    assert_eq!(info.name, "gen");
+    assert_eq!(info.template_args, Some(vec!["fn(u8) -> u8".to_string()]));
+    assert_eq!(info.return_type, None);
+}
+
+#[test]
+fn rust_v0_self_types() {
+    use DemangledKind::Method;
+    check(
+        "__RINvMsa_Cs9DbOb13bQKr_1sINtB6_1WhE2wmtEB6_",
+        &["s", "W<u8>"],
+        "wm",
+        Method,
+    );
+    check(
+        "__RNvMs9_Cs9DbOb13bQKr_1sINtB5_1CKj3_E2cmB5_",
+        &["s", "C<3>"],
+        "cm",
+        Method,
+    );
+    check(
+        "__RNvXs1_Cs9DbOb13bQKr_1sQNtB5_1SNtB5_2Tr1m",
+        &["s", "S"],
+        "m",
+        Method,
+    );
+    check(
+        "__RNvXs4_Cs9DbOb13bQKr_1sFhEhNtB5_2Tr1m",
+        &["fn(u8) -> u8"],
+        "m",
+        Method,
+    );
+    check(
+        "__RNvXs5_Cs9DbOb13bQKr_1sDINtB5_2GthEEL_NtB5_2Tr1m",
+        &["s", "Gt<u8>"],
+        "m",
+        Method,
+    );
+    check(
+        "__RNvXs6_Cs9DbOb13bQKr_1sShNtB5_2Tr1m",
+        &["[u8]"],
+        "m",
+        Method,
+    );
+    check(
+        "__RNvXs7_Cs9DbOb13bQKr_1smNtB5_2Tr1m",
+        &["u32"],
+        "m",
+        Method,
+    );
+}
+
+#[test]
+fn rust_v0_closures_and_shims() {
+    use DemangledKind::{Closure, Glue};
+    check(
+        "__RNCINvCs9DbOb13bQKr_1s5outermE0B4_",
+        &["s", "outer<u32>"],
+        "{closure#0}",
+        Closure,
+    );
+    check(
+        "__RNCNCINvMsa_Cs9DbOb13bQKr_1sINtBa_1WhE2wmtE00Ba_",
+        &["s", "W<u8>", "wm<u16>", "{closure#0}"],
+        "{closure#0}",
+        Closure,
+    );
+    check(
+        "__RNSNvYNCNvCs9DbOb13bQKr_1s7use_alls0_0INtNtNtCsaHfKWZq67oM_4core3ops8function6FnOnceThEE9call_once6vtableB8_",
+        &["s", "use_all", "{closure#2}", "call_once"],
+        "{shim:vtable#0}",
+        Glue,
+    );
 }

@@ -65,6 +65,7 @@ die()  { printf 'sync-swift: %s\n' "$*" >&2; exit 1; }
 
 command -v git >/dev/null || die "git is required"
 command -v cargo >/dev/null || die "cargo is required"
+command -v python3 >/dev/null || die "python3 is required"
 
 # ---------------------------------------------------------------------------
 # 0. Preconditions
@@ -407,6 +408,15 @@ if [ "${#missing_upstream[@]}" -gt 0 ]; then
     missing_list="$(printf '%s\n' "${missing_upstream[@]}")"
 fi
 
+# With LLVM_TAG=keep the vendored LLVM headers do not change, so the metadata
+# block carries the LLVM ref and commit over from the previous sync.
+llvm_ref="$LLVM_TAG"
+llvm_commit="$LLVM_COMMIT"
+if [ "$LLVM_TAG" = "keep" ] && [ -f "$SYNC_DOC" ]; then
+    llvm_ref="$(sed -n 's/^llvm-ref: //p' "$SYNC_DOC" | tail -1)"
+    llvm_commit="$(sed -n 's/^llvm-commit: //p' "$SYNC_DOC" | tail -1)"
+fi
+
 # Rewrite any previous metadata block so exactly one (the latest) remains.
 if [ -f "$SYNC_DOC" ]; then
     sed -i.bak '/^<!-- sync-metadata$/,/^-->$/d' "$SYNC_DOC" && rm -f "$SYNC_DOC.bak"
@@ -447,11 +457,14 @@ fi
     echo "<!-- sync-metadata"
     echo "swift-ref: $TAG"
     echo "swift-commit: $SWIFT_COMMIT"
-    echo "llvm-ref: ${LLVM_TAG:-keep}"
-    echo "llvm-commit: ${LLVM_COMMIT:-}"
+    echo "llvm-ref: ${llvm_ref:-keep}"
+    echo "llvm-commit: ${llvm_commit:-}"
     echo "date: $today"
     echo "-->"
 } >> "$SYNC_DOC"
+
+# The wheels carry an SBOM of the vendored sources, built from that block.
+python3 "$REPO_ROOT/scripts/generate-swift-sbom.py"
 
 # ---------------------------------------------------------------------------
 # 7b. Regenerate MANIFEST.txt (kept files under vendor/swift, sorted)
@@ -490,4 +503,4 @@ grep -A 30 "struct DemangleOptions" "$SWIFT_TREE/include/swift/Demangling/Demang
 say "  4. If the supported-version claim moved, update the README table and"
 say "     lib.rs docs, and add corpus per the new toolchain:"
 say "       scripts/collect-swift-corpus.sh"
-say "  5. Commit vendor/swift, scripts, and SYNC.md together."
+say "  5. Commit vendor/swift, scripts, SYNC.md, and sbom/ together."

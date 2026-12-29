@@ -11,9 +11,13 @@
 //!   form — explicit-request-only (`features = ["fortran"]`)
 //! - Kotlin/Native (`features = ["kotlin-native"]`)
 //! - Ada / GNAT — explicit-request-only (`features = ["ada"]`)
+//! - Nim, C and C++ backends, explicit-request-only (`features = ["nim"]`)
+//! - OCaml native code, explicit-request-only (`features = ["ocaml"]`)
+//! - Haskell (GHC), explicit-request-only (`features = ["haskell"]`)
+//! - JNI native method names, explicit-request-only (`features = ["jni"]`)
 //! - ObjC (selectors plus runtime metadata symbol detection)
 //!
-//! # Ada and Fortran are opt-in
+//! # Opt-in languages
 //!
 //! Every other scheme above has a reserved prefix (`_Z`, `_R`, `$s`, `_D`,
 //! `kfun:`, `?`) that no ordinary C symbol produces, so detecting it by shape
@@ -25,10 +29,15 @@
 //! guessing wrong is destructive: it rewrites a correct name into a
 //! plausible-looking wrong one instead of leaving it alone.
 //!
-//! Both are therefore reached only through [`demangle_as`] (or `--language`
-//! on the CLI, or `language=` from Python); [`detect_language`],
-//! [`looks_mangled`], [`classify_symbol`], and [`Demangle::demangle`] never
-//! claim them.
+//! Nim, OCaml, Haskell and JNI are in the same position. Their names are
+//! ordinary C identifiers too: `toHex__pureZstrutils_u2107`, `camlList__map_1`,
+//! `base_GHCziBase_map_info` and `Java_pkg_Class_method` have no character or
+//! prefix that C code cannot use.
+//!
+//! All six are therefore reached only through [`demangle_as`] (or `--language`
+//! on the CLI, or `language=` from Python), so the caller must already know
+//! which language a symbol comes from. [`detect_language`], [`looks_mangled`],
+//! [`classify_symbol`], and [`Demangle::demangle`] never claim them.
 //!
 //! As the demangling schemes for the languages are different, the supported demangling features are
 //! inconsistent. For example, argument types were not encoded in legacy Rust mangling and thus not
@@ -59,13 +68,14 @@
 //!
 //! For symbol tables and other bulk inputs, [`demangle_one`] and
 //! [`demangle_iter`] expose the per-symbol and deduplicating batch pipelines;
-//! the Python module mirrors them as `demangle_symbols`.
+//! the Python module mirrors them as `demangle_symbols` and offers the same
+//! batching as `demangle_symbols_structured` and `classify_symbols`.
 //!
 //! [`Demangle::demangle_structured`] goes one step further than the string
 //! APIs and extracts typed structure from the rendering — namespace path,
 //! leaf name, entity [`kind`](DemangledKind), generics, parameters, return
 //! type, and compiler hashes — as a [`DemangledInfo`]; the Python module
-//! mirrors it as `demangle_symbol_structured`.
+//! mirrors it as `demangle_symbol_structured` and `demangle_symbols_structured`.
 
 #![warn(missing_docs)]
 
@@ -79,17 +89,25 @@ use std::os::raw::{c_char, c_int};
 use symbolic_common::{Language, Name, NameMangling};
 
 mod ada;
+mod canonical;
 mod dlang;
 mod fortran;
+mod haskell;
 mod hygiene;
+mod jni;
 mod kotlin_native;
-mod structured;
+mod nim;
+mod ocaml;
+pub(crate) mod structured;
+mod type_names;
 
+pub use canonical::canonical_name;
 pub use hygiene::{
     classify_symbol, detect_language, is_scala_native_symbol, language_name, looks_mangled,
     normalize_symbol, Decoration, Normalizer, SymbolStatus,
 };
 pub use structured::{DemangledInfo, DemangledKind};
+pub use type_names::demangle_type_name;
 
 // Feature flags forwarded over FFI to the vendored Swift demangler in `src/swiftdemangle.cpp`.
 // The values must stay in sync with the `SYMBOLIC_SWIFT_FEATURE_*` defines in that file.
@@ -252,9 +270,17 @@ fn is_maybe_cpp(ident: &str) -> bool {
         || ident.starts_with("____Z")
 }
 
-/// Detects symbols mangled by the Microsoft Visual C++ name mangling scheme.
+/// Detects symbols mangled by the Microsoft Visual C++ name mangling scheme,
+/// including the type descriptor names (`.?AV...`) of its run-time type
+/// information.
 fn is_maybe_msvc(ident: &str) -> bool {
-    ident.starts_with('?') || ident.starts_with("@?")
+    ident.starts_with('?') || ident.starts_with("@?") || is_msvc_type_descriptor(ident)
+}
+
+/// Detects MSVC RTTI type descriptor names of classes, structs, unions, and
+/// enums.
+pub(crate) fn is_msvc_type_descriptor(ident: &str) -> bool {
+    ident.starts_with(".?A")
 }
 
 /// An MD5 mangled name consists of the prefix "??@", 32 hex digits,
@@ -314,6 +340,10 @@ fn is_maybe_swift(_ident: &str) -> bool {
 #[cfg(feature = "msvc")]
 fn try_demangle_msvc(ident: &str, opts: DemangleOptions) -> Option<String> {
     use msvc_demangler::DemangleFlags as MsvcFlags;
+
+    if is_msvc_type_descriptor(ident) {
+        return type_names::demangle_msvc_type_name(ident, opts);
+    }
 
     // the flags are bitflags
     let mut flags = MsvcFlags::COMPLETE
@@ -417,6 +447,50 @@ fn try_demangle_ada(ident: &str, opts: DemangleOptions) -> Option<String> {
 
 #[cfg(not(feature = "ada"))]
 fn try_demangle_ada(_ident: &str, _opts: DemangleOptions) -> Option<String> {
+    None
+}
+
+/// Demangles Nim symbols.
+#[cfg(feature = "nim")]
+fn try_demangle_nim(ident: &str, opts: DemangleOptions) -> Option<String> {
+    nim::demangle(ident, opts)
+}
+
+#[cfg(not(feature = "nim"))]
+fn try_demangle_nim(_ident: &str, _opts: DemangleOptions) -> Option<String> {
+    None
+}
+
+/// Demangles OCaml symbols.
+#[cfg(feature = "ocaml")]
+fn try_demangle_ocaml(ident: &str, opts: DemangleOptions) -> Option<String> {
+    ocaml::demangle(ident, opts)
+}
+
+#[cfg(not(feature = "ocaml"))]
+fn try_demangle_ocaml(_ident: &str, _opts: DemangleOptions) -> Option<String> {
+    None
+}
+
+/// Demangles Haskell (GHC) symbols.
+#[cfg(feature = "haskell")]
+fn try_demangle_haskell(ident: &str, opts: DemangleOptions) -> Option<String> {
+    haskell::demangle(ident, opts)
+}
+
+#[cfg(not(feature = "haskell"))]
+fn try_demangle_haskell(_ident: &str, _opts: DemangleOptions) -> Option<String> {
+    None
+}
+
+/// Demangles JNI symbols.
+#[cfg(feature = "jni")]
+fn try_demangle_jni(ident: &str, opts: DemangleOptions) -> Option<String> {
+    jni::demangle(ident, opts)
+}
+
+#[cfg(not(feature = "jni"))]
+fn try_demangle_jni(_ident: &str, _opts: DemangleOptions) -> Option<String> {
     None
 }
 
@@ -1139,7 +1213,7 @@ impl Demangle for Name<'_> {
             Language::Swift => try_demangle_swift(self.as_str(), opts),
             Language::D => try_demangle_dlang(self.as_str(), opts),
             // Unknown languages may still use one of the string-named
-            // schemes: Scala Native or Kotlin/Native. Ada and Fortran are
+            // schemes: Scala Native or Kotlin/Native. The opt-in languages are
             // absent by design — their manglings are flat identifier shapes
             // that fit ordinary C symbols just as well, so they are demangled
             // only when the caller names the language. This matches
@@ -1218,7 +1292,8 @@ pub fn demangle_one(sym: &str, opts: DemangleOptions) -> Cow<'_, str> {
 ///
 /// `language` is one of the short names accepted by [`detect_language`]
 /// (`"cpp"`, `"rust"`, `"swift"`, `"objc"`, `"objcpp"`, `"d"`, `"fortran"`,
-/// `"kotlin-native"`, `"ada"`, `"scala-native"`). This is the
+/// `"kotlin-native"`, `"ada"`, `"scala-native"`, `"nim"`, `"ocaml"`,
+/// `"haskell"`, `"jni"`). This is the
 /// explicit-request entry point: unlike auto-detection it reaches the
 /// conservative corners of a scheme — for example Fortran's plain g77 form
 /// `name_`, which auto-detection never claims because it collides with any C
@@ -1253,6 +1328,10 @@ pub fn demangle_as(language: &str, symbol: &str, opts: DemangleOptions) -> Optio
         "fortran" => try_demangle_fortran_explicit(symbol, opts),
         "kotlin-native" => try_demangle_kotlin_native(symbol, opts),
         "ada" => try_demangle_ada(symbol, opts),
+        "nim" => try_demangle_nim(symbol, opts),
+        "ocaml" => try_demangle_ocaml(symbol, opts),
+        "haskell" => try_demangle_haskell(symbol, opts),
+        "jni" => try_demangle_jni(symbol, opts),
         "scala-native" => try_demangle_scala_native(symbol, opts),
         _ => None,
     }
@@ -1292,18 +1371,16 @@ where
 }
 
 /// Groups `symbols` into its distinct values, demangles each once, and
-/// returns the demangled uniques together with `assignment`, which maps every
-/// input position to the index of its unique result.
+/// returns the results for the uniques together with `assignment`, which maps
+/// every input position to the index of its unique result.
 ///
 /// The mapping lets callers share one instance of a result across all its
-/// duplicates (the Python module builds a single string object per unique
-/// symbol this way).
-fn demangle_unique_with<'a, F>(
-    symbols: &[&'a str],
-    demangle_fn: &F,
-) -> (Vec<Cow<'a, str>>, Vec<usize>)
+/// duplicates (the Python module builds a single object per unique symbol
+/// this way).
+fn demangle_unique_with<'a, R, F>(symbols: &[&'a str], demangle_fn: &F) -> (Vec<R>, Vec<usize>)
 where
-    F: Fn(&'a str) -> Cow<'a, str> + Sync,
+    R: Send,
+    F: Fn(&'a str) -> R + Sync,
 {
     let mut first_index: HashMap<&'a str, usize> = HashMap::with_capacity(symbols.len());
     let mut uniques: Vec<&'a str> = Vec::with_capacity(symbols.len());
@@ -1324,8 +1401,30 @@ where
     (demangle_many(&uniques, demangle_fn), assignment)
 }
 
-/// Core batch pipeline shared by [`demangle_iter`] and the Python
-/// `demangle_symbols`.
+/// Runs `demangle_fn` over a batch and returns the computed results together
+/// with `assignment`, which maps every input position to its result.
+///
+/// With `unique`, `demangle_fn` is called once per distinct symbol; otherwise
+/// it is called once per position and the assignment is the identity.
+fn demangle_assigned_with<'a, R, F>(
+    symbols: &[&'a str],
+    unique: bool,
+    demangle_fn: &F,
+) -> (Vec<R>, Vec<usize>)
+where
+    R: Send,
+    F: Fn(&'a str) -> R + Sync,
+{
+    if unique {
+        demangle_unique_with(symbols, demangle_fn)
+    } else {
+        let results = demangle_many(symbols, demangle_fn);
+        let assignment: Vec<usize> = (0..results.len()).collect();
+        (results, assignment)
+    }
+}
+
+/// Batch pipeline behind [`demangle_iter`].
 ///
 /// With `unique`, duplicate symbols are demangled once and their results are
 /// scattered back over every occurrence; otherwise every position is
@@ -1339,13 +1438,7 @@ fn demangle_batch_with<'a, F>(
 where
     F: Fn(&'a str) -> Cow<'a, str> + Sync,
 {
-    let (mut results, assignment) = if unique {
-        demangle_unique_with(symbols, &demangle_fn)
-    } else {
-        let results = demangle_many(symbols, &demangle_fn);
-        let assignment: Vec<usize> = (0..results.len()).collect();
-        (results, assignment)
-    };
+    let (mut results, assignment) = demangle_assigned_with(symbols, unique, &demangle_fn);
 
     // Scatter: every output position owns its string without re-demangling —
     // repeated occurrences clone the demangled value, and the last occurrence
@@ -1368,9 +1461,10 @@ where
 
 /// Demangles every symbol in `symbols`, sequentially or — with the `parallel`
 /// feature — on the rayon thread pool.
-fn demangle_many<'a, F>(symbols: &[&'a str], demangle_fn: &F) -> Vec<Cow<'a, str>>
+fn demangle_many<'a, R, F>(symbols: &[&'a str], demangle_fn: &F) -> Vec<R>
 where
-    F: Fn(&'a str) -> Cow<'a, str> + Sync,
+    R: Send,
+    F: Fn(&'a str) -> R + Sync,
 {
     #[cfg(feature = "parallel")]
     {
@@ -1484,6 +1578,10 @@ mod corpus_invariants {
             // chain does.
             "fortran" => fortran::parse_module_symbol(sym).is_some(),
             "ada" => try_demangle_ada(sym, DemangleOptions::name_only()).is_some(),
+            "nim" => try_demangle_nim(sym, DemangleOptions::name_only()).is_some(),
+            "ocaml" => try_demangle_ocaml(sym, DemangleOptions::name_only()).is_some(),
+            "haskell" => try_demangle_haskell(sym, DemangleOptions::name_only()).is_some(),
+            "jni" => try_demangle_jni(sym, DemangleOptions::name_only()).is_some(),
             other => unreachable!("unknown backend {other}"),
         }
     }
@@ -1548,7 +1646,7 @@ mod corpus_invariants {
     }
 
     /// Negative testing, as called out by the plan: no Rust, C++, or Swift
-    /// symbol may be claimed by Ada or Fortran. Subsumed by the pairwise
+    /// symbol may be claimed by an opt-in backend. Subsumed by the pairwise
     /// invariant above, but asserted separately so a violation names the
     /// dangerous predicate directly.
     #[test]
@@ -1556,7 +1654,7 @@ mod corpus_invariants {
         let mut violations = Vec::new();
         for lang in ["cpp", "rust", "swift"] {
             for sym in corpus(lang) {
-                for claimant in ["ada", "fortran"] {
+                for claimant in ["ada", "fortran", "nim", "ocaml", "haskell", "jni"] {
                     if claims(claimant, &sym) {
                         violations.push(format!("{claimant} claims {lang} symbol {sym}"));
                     }
@@ -1565,7 +1663,7 @@ mod corpus_invariants {
         }
         assert!(
             violations.is_empty(),
-            "Ada/Fortran false positives:\n{}",
+            "opt-in backend false positives:\n{}",
             violations.join("\n")
         );
     }
@@ -1592,24 +1690,34 @@ use pyo3::prelude::*;
 ///   return a `DemangledInfo` with namespace, name, kind, parameters,
 ///   return type, generics, and hash fields plus `to_dict()`; `None` when
 ///   the symbol is not mangled.
+/// - `demangle_symbols_structured(symbols, options=None, *, unique=True)`:
+///   the batch form of `demangle_symbol_structured`; duplicates share one
+///   immutable `DemangledInfo` object.
 /// - `classify_symbol(mangled)` — the classification dict without demangling.
+/// - `classify_symbols(symbols, *, unique=True)`: the batch form of
+///   `classify_symbol`; every position gets its own dict.
 /// - `detect_language(mangled)` — the short language name, or `None`.
+/// - `canonical_name(symbol)`: the name used to match source call graphs
+///   against binaries, or `None`.
+/// - `demangle_type_name(name)`: a C++ RTTI type name, or `None`.
+/// - `looks_mangled(mangled)` — cheap prefix-based mangling check.
+/// - `normalize_symbol(mangled, normalizer=None)` — apply hygiene passes.
 ///
 /// `demangle_symbol` and `demangle_symbols` take a keyword-only `language=`
 /// that skips detection and demangles as that language. It is the only way
-/// to reach Ada and Fortran, whose manglings are flat identifier shapes that
-/// describe ordinary C symbols just as well and so are never auto-detected.
-/// - `looks_mangled(mangled)` — cheap prefix-based mangling check.
-/// - `normalize_symbol(mangled, normalizer=None)` — apply hygiene passes.
+/// to reach Ada, Fortran, Nim, OCaml, Haskell and JNI, whose manglings are
+/// flat identifier shapes that describe ordinary C symbols just as well and so
+/// are never auto-detected. The caller must already know the language.
 #[cfg(feature = "extension-module")]
 #[pymodule]
 mod multi_demangle {
     // Import necessary types from the parent `lib.rs` module
     use super::{
-        classify_symbol as classify_symbol_impl, demangle_as, demangle_many, demangle_one,
-        demangle_unique_with, detect_language as detect_language_impl, language_name,
-        looks_mangled as looks_mangled_impl, normalize_or_borrow, Decoration, Demangle,
-        DemangleOptions, DemangledInfo as StructuredInfo, Name, Normalizer, SymbolStatus,
+        canonical_name as canonical_name_impl, classify_symbol as classify_symbol_impl,
+        demangle_as, demangle_assigned_with, demangle_one,
+        demangle_type_name as demangle_type_name_impl, detect_language as detect_language_impl,
+        language_name, looks_mangled as looks_mangled_impl, normalize_or_borrow, Decoration,
+        Demangle, DemangleOptions, DemangledInfo as StructuredInfo, Name, Normalizer, SymbolStatus,
     };
     use pyo3::exceptions::{PyTypeError, PyValueError};
     use pyo3::prelude::*;
@@ -1732,7 +1840,7 @@ mod multi_demangle {
     ) -> Cow<'a, str> {
         // An explicit language bypasses detection entirely, which is the only
         // way to reach the schemes that are too ambiguous to auto-detect
-        // (Ada, Fortran).
+        // (Ada, Fortran, Nim, OCaml, Haskell, JNI).
         if let Some(language) = language {
             return match demangle_as(language, sym, opts) {
                 Some(demangled) => Cow::Owned(demangled),
@@ -1759,8 +1867,9 @@ mod multi_demangle {
     ///
     /// Pass `language` to skip detection and demangle as that language
     /// (`"cpp"`, `"rust"`, `"swift"`, `"objc"`, `"objcpp"`, `"d"`,
-    /// `"kotlin-native"`, `"scala-native"`, `"ada"`, `"fortran"`). This is
-    /// the only way to demangle Ada and Fortran: their manglings are flat
+    /// `"kotlin-native"`, `"scala-native"`, `"ada"`, `"fortran"`, `"nim"`,
+    /// `"ocaml"`, `"haskell"`, `"jni"`). This is the only way to demangle
+    /// Ada, Fortran, Nim, OCaml, Haskell and JNI: their manglings are flat
     /// identifier shapes (`pkg__sub`, `mod_mp_proc`) that describe ordinary
     /// C symbols just as well, so auto-detection never claims them. Use it
     /// when you already know the binary's source language; a symbol the
@@ -1784,6 +1893,26 @@ mod multi_demangle {
         } else {
             name.try_demangle(opts).into_owned()
         }
+    }
+
+    /// Copies the strings of a Python iterable into Rust, rejecting a bare
+    /// string. `function` names the caller in the error message.
+    fn collect_symbols(symbols: &Bound<'_, PyAny>, function: &str) -> PyResult<Vec<String>> {
+        // A bare string would iterate per character; reject it explicitly.
+        if symbols.is_instance_of::<PyString>() {
+            return Err(PyTypeError::new_err(format!(
+                "{function} expects a sequence of strings, not a single string"
+            )));
+        }
+        // Owned copies are required for soundness of releasing the GIL:
+        // borrowed string data could be freed by another thread mutating or
+        // exhausting the iterable while the GIL is released. The copy is a
+        // memcpy per symbol, trivial next to the demangling work.
+        let mut collected: Vec<String> = Vec::new();
+        for item in symbols.try_iter()? {
+            collected.push(item?.extract::<String>()?);
+        }
+        Ok(collected)
     }
 
     /// Demangles a batch of symbols in a single call.
@@ -1813,32 +1942,13 @@ mod multi_demangle {
         unique: bool,
         language: Option<&str>,
     ) -> PyResult<Bound<'py, PyList>> {
-        // A bare string would iterate per character; reject it explicitly.
-        if symbols.is_instance_of::<PyString>() {
-            return Err(PyTypeError::new_err(
-                "demangle_symbols expects a sequence of strings, not a single string",
-            ));
-        }
-        // Owned copies are required for soundness of the GIL release below:
-        // borrowed string data could be freed by another thread mutating or
-        // exhausting the iterable while the GIL is released. The copy is a
-        // memcpy per symbol, trivial next to the demangling work.
-        let mut collected: Vec<String> = Vec::new();
-        for item in symbols.try_iter()? {
-            collected.push(item?.extract::<String>()?);
-        }
+        let collected = collect_symbols(symbols, "demangle_symbols")?;
         let refs: Vec<&str> = collected.iter().map(String::as_str).collect();
         let (opts, normalize) = resolve_options(options);
         let normalizer = Normalizer::display();
         let (results, assignment) = py.detach(move || {
             let demangle_fn = |sym| demangle_py_one(sym, opts, normalize, &normalizer, language);
-            if unique {
-                demangle_unique_with(&refs, &demangle_fn)
-            } else {
-                let results = demangle_many(&refs, &demangle_fn);
-                let assignment: Vec<usize> = (0..results.len()).collect();
-                (results, assignment)
-            }
+            demangle_assigned_with(&refs, unique, &demangle_fn)
         });
 
         // One string object per distinct result; duplicate positions share it
@@ -1854,6 +1964,18 @@ mod multi_demangle {
         Ok(list)
     }
 
+    /// Demangles the name of a C++ type as stored in run-time type
+    /// information, or returns `None` when the input is not exactly one type.
+    ///
+    /// Accepts Itanium typeinfo name strings (`N3foo3barE`, `PKc`, with an
+    /// optional leading `*`) and MSVC type descriptor names (`.?AVFoo@@`).
+    /// Short words are valid Itanium encodings (`i` is `int`), so only pass
+    /// strings that are known to name types.
+    #[pyfunction]
+    fn demangle_type_name(name: &str) -> Option<String> {
+        demangle_type_name_impl(name)
+    }
+
     /// Detects the language of a mangled symbol.
     ///
     /// Returns the short language name (`"cpp"`, `"rust"`, `"swift"`, ...),
@@ -1861,6 +1983,15 @@ mod multi_demangle {
     #[pyfunction]
     fn detect_language(mangled: &str) -> Option<&'static str> {
         detect_language_impl(mangled)
+    }
+
+    /// Returns the canonical name of a mangled symbol or demangled path, the
+    /// `crate::module::Type::method` form without generics, parameters, or
+    /// hashes used to match source call graphs against binaries, or `None`
+    /// when nothing usable remains.
+    #[pyfunction]
+    fn canonical_name(symbol: &str) -> Option<String> {
+        canonical_name_impl(symbol)
     }
 
     /// Cheaply checks whether a symbol looks mangled in any known scheme.
@@ -1891,6 +2022,36 @@ mod multi_demangle {
         let dict = PyDict::new(py);
         fill_classification(&dict, mangled)?;
         Ok(dict)
+    }
+
+    /// Classifies a batch of symbols without demangling them.
+    ///
+    /// Takes any iterable of strings and returns one dict per input, in input
+    /// order, each equal to what `classify_symbol` returns for that symbol.
+    /// The GIL is released while classifying. With `unique=True` (the
+    /// default) every distinct symbol is classified once. Every position gets
+    /// its own dict, so changing one result does not affect its duplicates.
+    #[pyfunction]
+    #[pyo3(signature = (symbols, *, unique = true))]
+    fn classify_symbols<'py>(
+        py: Python<'py>,
+        symbols: &Bound<'py, PyAny>,
+        unique: bool,
+    ) -> PyResult<Bound<'py, PyList>> {
+        let collected = collect_symbols(symbols, "classify_symbols")?;
+        let refs: Vec<&str> = collected.iter().map(String::as_str).collect();
+        let (results, assignment) = py.detach(move || {
+            demangle_assigned_with(&refs, unique, &|sym| {
+                describe_status(&classify_symbol_impl(sym))
+            })
+        });
+        let list = PyList::empty(py);
+        for idx in assignment {
+            let dict = PyDict::new(py);
+            fill_description(&dict, &results[idx])?;
+            list.append(dict)?;
+        }
+        Ok(list)
     }
 
     /// Demangles a symbol and returns rich classification information.
@@ -1932,11 +2093,16 @@ mod multi_demangle {
     /// Sets the `status`, `language`, and `decorations` items on `dict` from
     /// the classification of `mangled`.
     fn fill_classification(dict: &Bound<'_, PyDict>, mangled: &str) -> PyResult<()> {
-        let (status_name, language, decorations) = describe_status(&classify_symbol_impl(mangled));
+        fill_description(dict, &describe_status(&classify_symbol_impl(mangled)))
+    }
+
+    /// Sets the classification items on `dict` from a flattened description.
+    fn fill_description(dict: &Bound<'_, PyDict>, description: &SymbolDescription) -> PyResult<()> {
+        let (status_name, language, decorations) = description;
         dict.set_item("status", status_name)?;
         dict.set_item("language", language)?;
         let decoration_dicts = decorations
-            .into_iter()
+            .iter()
             .map(|(kind, value)| {
                 let item = PyDict::new(dict.py());
                 item.set_item("kind", kind)?;
@@ -1981,7 +2147,7 @@ mod multi_demangle {
 
     /// Python-visible structured demangling result with read-only getters
     /// and a `to_dict` serialization.
-    #[pyclass(name = "DemangledInfo")]
+    #[pyclass(name = "DemangledInfo", frozen)]
     struct PyDemangledInfo {
         info: StructuredInfo,
         language: Option<&'static str>,
@@ -2110,12 +2276,55 @@ mod multi_demangle {
                 "normalize is not supported by demangle_symbol_structured; use demangle_symbol for normalized string output",
             ));
         }
-        match Name::from(mangled).demangle_structured(opts) {
-            Some(info) => Ok(Some(PyDemangledInfo {
+        Ok(structured_one(mangled, opts))
+    }
+
+    /// One-symbol structured pipeline shared by the single and batch calls.
+    fn structured_one(mangled: &str, opts: DemangleOptions) -> Option<PyDemangledInfo> {
+        Name::from(mangled)
+            .demangle_structured(opts)
+            .map(|info| PyDemangledInfo {
                 info,
                 language: detect_language_impl(mangled),
-            })),
-            None => Ok(None),
+            })
+    }
+
+    /// Demangles a batch of symbols into structured fields in a single call.
+    ///
+    /// Takes any iterable of strings and returns a list in input order whose
+    /// items are what `demangle_symbol_structured` returns for each symbol:
+    /// a `DemangledInfo`, or `None` when the symbol is not mangled. The GIL is
+    /// released while demangling. With `unique=True` (the default) every
+    /// distinct symbol is demangled once and its duplicates share one
+    /// `DemangledInfo` object, which is immutable. As for the single call,
+    /// `normalize=True` is rejected.
+    #[pyfunction]
+    #[pyo3(signature = (symbols, options = None, *, unique = true))]
+    fn demangle_symbols_structured<'py>(
+        py: Python<'py>,
+        symbols: &Bound<'py, PyAny>,
+        options: Option<PyDemangleOptions>,
+        unique: bool,
+    ) -> PyResult<Bound<'py, PyList>> {
+        let (opts, normalize) = resolve_options(options);
+        if normalize {
+            return Err(PyValueError::new_err(
+                "normalize is not supported by demangle_symbols_structured; use demangle_symbols for normalized string output",
+            ));
         }
+        let collected = collect_symbols(symbols, "demangle_symbols_structured")?;
+        let refs: Vec<&str> = collected.iter().map(String::as_str).collect();
+        let (results, assignment) = py.detach(move || {
+            demangle_assigned_with(&refs, unique, &|sym| structured_one(sym, opts))
+        });
+        let shared = results
+            .into_iter()
+            .map(|result| result.map(|info| Py::new(py, info)).transpose())
+            .collect::<PyResult<Vec<Option<Py<PyDemangledInfo>>>>>()?;
+        let list = PyList::empty(py);
+        for idx in assignment {
+            list.append(shared[idx].as_ref().map(|info| info.clone_ref(py)))?;
+        }
+        Ok(list)
     }
 }

@@ -1,0 +1,15 @@
+# Golden tier: checked by hand against the encoding in src/jni.rs.
+# Sources of the symbols: opt-in-languages-provenance.txt.
+Java_com_example_Native_1Lib_00024Inner_run	com.example.Native_Lib$Inner.run
+Java_com_example_Native_1Lib_plain	com.example.Native_Lib.plain
+Java_com_example_Native_1Lib_add	com.example.Native_Lib.add
+Java_com_example_Native_1Lib_over__ILjava_lang_String_2	com.example.Native_Lib.over(int, java.lang.String)
+Java_com_example_Native_1Lib_over___3J_3_3I	com.example.Native_Lib.over(long[], int[][])
+Java_com_example_Native_1Lib_over__	com.example.Native_Lib.over()
+Java_com_example_Native_1Lib_all	com.example.Native_Lib.all
+Java_com_example_Native_1Lib_snake_1case_1name	com.example.Native_Lib.snake_case_name
+Java_com_example_Native_1Lib__1leading	com.example.Native_Lib._leading
+Java_com_example_Native_1Lib_dollar_00024name	com.example.Native_Lib.dollar$name
+Java_com_example_Native_1Lib_caf_000e9	com.example.Native_Lib.café
+Java_com_example_Native_1Lib__0d835_0dcb3	com.example.Native_Lib.𝒳
+Java_com_example_Native_1Lib_nested	com.example.Native_Lib.nested

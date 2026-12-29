@@ -1,5 +1,31 @@
-import pytest
+import threading
+from concurrent.futures import ThreadPoolExecutor
+
 import multi_demangle
+import pytest
+
+
+@pytest.mark.parametrize(
+    "name,expected",
+    [
+        ("N3foo3barE", "foo::bar"),
+        ("*PKc", "char const*"),
+        (".?AVFoo@bar@@", "class bar::Foo"),
+        (".PEAVFoo@@", "class Foo *"),
+        ("3Foox", None),
+        (".?AVFoo@@junk", None),
+        ("", None),
+    ],
+)
+def test_demangle_type_name(name, expected):
+    assert multi_demangle.demangle_type_name(name) == expected
+
+
+def test_type_names_detection():
+    assert multi_demangle.detect_language(".?AUFoo@@") == "cpp"
+    assert multi_demangle.demangle_symbol(".?AUFoo@@") == "struct Foo"
+    assert multi_demangle.detect_language("3Foo") is None
+    assert multi_demangle.demangle_symbol("3Foo") == "3Foo"
 
 swift_test_cases = [
     (
@@ -433,6 +459,54 @@ def test_language_parameter_opts_into_ada_and_fortran():
     assert multi_demangle.demangle_symbol("libc.so.6", language="ada") == "libc.so.6"
 
 
+OPT_IN_CASES = [
+    ("nim", "toHex__pureZstrutils_u2107", "pure/strutils.toHex"),
+    ("ocaml", "camlStdlib__bytes__$2b$2b_2205", "Stdlib.bytes.++"),
+    ("haskell", "base_GHCziBase_map_info", "base:GHC.Base.map"),
+    ("jni", "Java_com_example_Native_1Lib_caf_000e9", "com.example.Native_Lib.café"),
+    (
+        "jni",
+        "Java_com_example_Native_1Lib_over___3J_3_3I",
+        "com.example.Native_Lib.over(long[], int[][])",
+    ),
+]
+
+
+@pytest.mark.parametrize("language,symbol,expected", OPT_IN_CASES)
+def test_nim_ocaml_haskell_jni_are_opt_in(language, symbol, expected):
+    assert multi_demangle.demangle_symbol(symbol) == symbol
+    assert multi_demangle.detect_language(symbol) is None
+    assert multi_demangle.demangle_symbol(symbol, language=language) == expected
+
+
+@pytest.mark.parametrize("language", ["nim", "ocaml", "haskell", "jni"])
+def test_nim_ocaml_haskell_jni_reject_malformed_input(language):
+    for symbol in (
+        "",
+        "_",
+        "caml",
+        "Java_",
+        "a__",
+        "_info",
+        "héllo__wörld_u1",
+        "camlÉ__x_1",
+        "base_GHC_z11fffffU_info",
+        "Java_a_0d8",
+        "libc.so.6",
+    ):
+        assert multi_demangle.demangle_symbol(symbol, language=language) == symbol
+
+
+def test_jni_name_only_drops_parameters():
+    symbol = "Java_p_q_r_A_f__ILjava_lang_String_2"
+    assert (
+        multi_demangle.demangle_symbol(
+            symbol, multi_demangle.DemangleOptions.name_only(), language="jni"
+        )
+        == "p.q.r.A.f"
+    )
+
+
 def test_language_parameter_on_batches():
     assert multi_demangle.demangle_symbols(
         ["__m_MOD_foo", "__m_MOD_bar", "not_a_symbol"], language="fortran"
@@ -447,3 +521,27 @@ def test_language_parameter_forces_a_specific_backend():
         multi_demangle.demangle_symbol("_ZN3foo3barEv", language="rust")
         == "_ZN3foo3barEv"
     )
+
+
+def test_concurrent_demangling_matches_serial_results():
+    # On free-threaded builds these calls really overlap, including inside the
+    # vendored C++ Swift demangler.
+    symbols = [
+        "_ZN3foo3barEv",
+        "$s4main3fooyyF",
+        "?h@@YAXH@Z",
+        "_ZN3std2io4Read11read_to_end17hb85a0f6802e14499E",
+    ] * 50
+    expected = [multi_demangle.demangle_symbol(s) for s in symbols]
+    workers = 8
+    barrier = threading.Barrier(workers)
+
+    def run(_):
+        barrier.wait()
+        single = [multi_demangle.demangle_symbol(s) for s in symbols]
+        return single, multi_demangle.demangle_symbols(symbols, unique=False)
+
+    with ThreadPoolExecutor(workers) as pool:
+        for single, batch in pool.map(run, range(workers)):
+            assert single == expected
+            assert batch == expected

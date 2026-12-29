@@ -17,6 +17,10 @@ Currently supported languages are:
 | Fortran       | gfortran `mod_MOD_proc`, Intel `mod_mp_proc_`, and the plain g77 `name_` form — **explicit request only** (see below)  | `fortran`                             |
 | Kotlin/Native | `_kfun:` symbols with parameter types                                                                              | `kotlin-native`                       |
 | Ada (GNAT)    | `pkg__sub` encoding with escapes, operators, and markers — **explicit request only** (see below)                   | `ada`                                 |
+| Nim           | C and C++ backend names, Nim 1.x (except 1.6.0) and 2.x, **explicit request only** (see below)                     | `nim`                                 |
+| OCaml         | `camlModule__name_123` and `camlModule.name_123`, **explicit request only** (see below)                             | `ocaml`                               |
+| Haskell (GHC) | Z-encoded `unit_Module_name_info`, **explicit request only** (see below)                                            | `haskell`                             |
+| JNI           | `Java_pkg_Class_method[__signature]`, **explicit request only** (see below)                                         | `jni`                                 |
 | ObjC          | Selectors plus runtime metadata symbols (`_OBJC_CLASS_$_…`, `_OBJC_IVAR_$_…`, selector references)                 | always on                             |
 
 All of the above features are enabled by default. Disabling them trims the
@@ -127,10 +131,35 @@ Itanium kinds come from the mangling grammar's own prefixes (`_ZGV` guard
 variables, `_ZTV`/`_ZTC` vtables, `_ZTh`/`_ZTv` thunks). Text-derived
 extraction remains the fallback for every language.
 
-One stated Itanium limitation: thunk symbols (`_ZTh`/`_ZTv`) classify with
-the right kind, but their target identity is not extracted — the leaf name
-stays the full brace rendering (`{virtual override thunk(...)}`) since the
-demangled form is descriptive and no Itanium AST is available to walk.
+For Itanium special names (`vtable for X`, `VTT for X`, `typeinfo for X`,
+`typeinfo name for X`, the thunks, guard variables, reference temporaries, and
+the TLS functions), `namespace` and `name` describe `X`, while `display` keeps
+the whole phrase. A construction vtable `A-in-B` is named after `A`.
+
+One Itanium limitation comes from `cpp_demangle`: symbols with a constrained
+template parameter, such as `_Z3conITk1CiEvT_` from `template<C T>`, are not
+demangled.
+
+### C++ type names from RTTI
+
+Stripped binaries still carry the names of polymorphic types in their run-time
+type information. `demangle_type_name` decodes both the Itanium typeinfo name
+strings and the MSVC type descriptor names, and returns `None` unless the whole
+input is one type:
+
+```rust
+use multi_demangle::demangle_type_name;
+
+assert_eq!(demangle_type_name("N3foo3barE").as_deref(), Some("foo::bar"));
+assert_eq!(demangle_type_name("*PKc").as_deref(), Some("char const*"));
+assert_eq!(demangle_type_name(".?AVbar@foo@@").as_deref(), Some("class foo::bar"));
+assert_eq!(demangle_type_name(".PEAVFoo@@").as_deref(), Some("class Foo *"));
+```
+
+Itanium encodings look like ordinary text (`i` is `int`), so only this call
+and the CLI's `--types` decode them. The MSVC `.?A` form is unambiguous and is
+also recognized by `demangle` and `detect_language`. MSVC pointers to data
+members and pointer or reference template arguments are not supported.
 
 ### New-language backends (D, Fortran, Kotlin/Native, Ada)
 
@@ -208,6 +237,35 @@ assert_eq!(
 );
 ```
 
+### Nim, OCaml, Haskell, and JNI
+
+These four are also explicit-request-only, so you must already know which
+language a symbol comes from.
+
+| Language  | Mangled                                              | Demangled                                  |
+| --------- | ---------------------------------------------------- | ------------------------------------------ |
+| `nim`     | `toHex__pureZstrutils_u2107`                         | `pure/strutils.toHex`                      |
+| `ocaml`   | `camlStdlib__bytes__$2b$2b_2205`                     | `Stdlib.bytes.++`                          |
+| `haskell` | `base_GHCziBase_map_info`                            | `base:GHC.Base.map`                        |
+| `jni`     | `Java_com_example_Native_1Lib_over__ILjava_lang_String_2` | `com.example.Native_Lib.over(int, java.lang.String)` |
+
+Some information is not recoverable or is dropped on purpose. Nim 1.0 to 1.4
+symbols carry no module, so only the name is printed. OCaml stamps (`_123`) and
+GHC kind suffixes (`_info`, `_closure`, `_entry` and so on) are removed, so
+several symbols can render the same. JNI argument types are printed only for
+symbols that carry a signature, and only when parameters are requested. The
+module documentation of each backend lists the exact rules and their sources.
+
+```rust
+use multi_demangle::{demangle_as, DemangleOptions};
+
+assert_eq!(multi_demangle::detect_language("base_GHCziBase_map_info"), None);
+assert_eq!(
+    demangle_as("haskell", "base_GHCziBase_map_info", DemangleOptions::complete()),
+    Some("base:GHC.Base.map".to_string())
+);
+```
+
 ### Ada and Fortran are opt-in
 
 Every other supported scheme has a reserved prefix — `_Z`, `_R`, `$s`, `_D`,
@@ -235,7 +293,8 @@ rewrites far more correct names than it fixes — and it fails *destructively*,
 turning a correct name into a plausible-looking wrong one rather than leaving
 it alone.
 
-So both are reached only by naming the language:
+So both are reached only by naming the language. The same holds for Nim, OCaml,
+Haskell, and JNI, whose names are ordinary C identifiers too:
 
 ```rust
 use multi_demangle::{demangle_as, DemangleOptions};
@@ -386,6 +445,16 @@ operator+(CRelAngle const &, CRelAngle const &)
 `demangle_symbol` returns the original string unchanged when the language cannot
 be detected or demangling fails.
 
+C++ type names from run-time type information have their own function, which
+returns `None` for anything that is not exactly one type:
+
+```
+>>> multi_demangle.demangle_type_name("N3foo3barE")
+'foo::bar'
+>>> multi_demangle.demangle_type_name(".?AUFoo@@")
+'struct Foo'
+```
+
 ### Batch demangling
 
 `demangle_symbols` demangles a whole batch in one call, releasing the GIL for
@@ -412,6 +481,25 @@ This replaces the per-symbol calls in hot loops (full symbol tables, PE import
 tables, Mach-O binding/stub maps) with a handful of batch calls. Type stubs
 ship with the wheel (`multi_demangle.pyi`), so type checkers see the full API
 including the keyword-only `unique` parameter.
+
+`demangle_symbols_structured` and `classify_symbols` are the batch forms of
+`demangle_symbol_structured` and `classify_symbol`. They take any iterable of
+strings, keep the input order, release the GIL, and compute each distinct
+symbol once unless `unique=False` is passed:
+
+```
+>>> infos = multi_demangle.demangle_symbols_structured(["_ZN3foo3barEv", "libc.so.6"])
+>>> infos[0].name, infos[1]
+('bar', None)
+
+>>> [c["status"] for c in multi_demangle.classify_symbols(["_Z1hic", "libc.so.6"])]
+['mangled', 'unmangled']
+```
+
+Duplicate positions in a structured batch share one read-only `DemangledInfo`
+object. `classify_symbols` returns a separate dict for every position, so
+changing one does not change the others. As in the single call,
+`demangle_symbols_structured` rejects `normalize=True`.
 
 ### Language detection and symbol hygiene
 
@@ -469,6 +557,34 @@ getters (`display`, `simple`, `namespace`, `name`, `kind`, `parameters`,
 `class_method` for ObjC) plus `to_dict()` for JSON serialization. It returns
 `None` for symbols that are not mangled in any known scheme.
 
+For Rust v0 symbols of generic items, the turbofish joins the component it
+applies to, so `<alloc::vec::Vec<u8>>::extend_trusted::<F>` has the namespace
+`alloc`, `vec`, `Vec<u8>`, the name `extend_trusted`, and the template
+arguments `u8` and `F`.
+
+### Canonical names
+
+`canonical_name` (the same name in Rust and Python) reduces a mangled symbol or
+a demangled path to a form that matches the same function between a source call
+graph and a binary:
+
+```
+>>> multi_demangle.canonical_name("<alloc::vec::Vec<u8> as core::ops::drop::Drop>::drop")
+'alloc::vec::Vec::drop'
+>>> multi_demangle.canonical_name("a::f::<u32>::{closure#0}")
+'a::f::{{closure}}'
+>>> multi_demangle.canonical_name("std::operator<< <char>(std::ostream&, char)")
+'std::operator<<'
+```
+
+Generic arguments, lifetimes, reference and mutability markers, compiler hashes,
+and clone suffixes are removed, a trait or impl qualifier is reduced to the
+implementing type, and legacy and v0 closures are both spelled `{{closure}}`.
+C++ names also lose their parameter lists, return types, and ABI tags, while
+operator names stay intact. Linker decorations such as `@plt` and ELF versions
+are removed when they block demangling. The result is `None` when nothing
+usable remains, for example for a vtable or typeinfo symbol.
+
 ## CLI
 
 A `c++filt`-style command line tool ships with the crate. Install it with a
@@ -506,9 +622,11 @@ Options:
 | -------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `-n, --name-only`                      | names only, no parameters or return types                                                                                                                                                                                            |
 | `--no-parameters` / `--no-return-type` | individual output toggles                                                                                                                                                                                                            |
-| `-l, --language <LANG>`                | force a backend instead of auto-detecting (`cpp`, `rust`, `swift`, `objc`, `objcpp`, `d`, `fortran`, `kotlin-native`, `ada`, `scala-native`); **required** for `ada` and `fortran`, which are never auto-detected                     |
+| `-l, --language <LANG>`                | force a backend instead of auto-detecting (`cpp`, `rust`, `swift`, `objc`, `objcpp`, `d`, `fortran`, `kotlin-native`, `ada`, `scala-native`, `nim`, `ocaml`, `haskell`, `jni`); **required** for `ada`, `fortran`, `nim`, `ocaml`, `haskell` and `jni`, which are never auto-detected                     |
 | `--normalize`                          | apply the symbol hygiene passes (`__imp_`, `@plt`, ELF versions, Rust hash suffixes and `$`-escapes, `.llvm.` clone suffixes, pseudo-symbols) to symbols that cannot be demangled, then demangle the cleaned symbol when it succeeds |
 | `-s, --structured`                     | print one JSON record per symbol with its status, language, linker decorations, and the structured fields (name, namespace, kind, parameters, return type, generics, hash)                                                           |
+| `--canonical`                          | print the canonical name of each symbol (see [Canonical names](#canonical-names)); symbols without one pass through unchanged                                                                                                        |
+| `--types`                              | read C++ RTTI type names instead of symbols, one per argument or per line of stdin; cannot be combined with the other output options                                                                                                 |
 | `--list-languages`                     | print the supported languages and the backends enabled in this build                                                                                                                                                                 |
 | `--color=auto/always/never`            | colorize successfully demangled output (auto is the default)                                                                                                                                                                         |
 
@@ -562,6 +680,17 @@ Run the Python tests against the locally built module:
 ```
 maturin develop --all-features
 pytest python/tests
+```
+
+Release wheels for CPython use the stable ABI: one `cp310-abi3` wheel and one
+`cp315-abi3.abi3t` wheel per platform, which also covers free-threaded 3.15 and
+later. The features are passed on the maturin command line, because the PyPy and
+free-threaded 3.14 wheels must be built without them:
+
+```
+maturin build --release --all-features --features pyo3/abi3-py310 -i python3.10
+maturin build --release --all-features --features pyo3/abi3t-py315 -i python3.15t
+maturin build --release --all-features -i python3.14t
 ```
 
 Run the criterion benchmarks for the batch pipeline (uses the real-symbol

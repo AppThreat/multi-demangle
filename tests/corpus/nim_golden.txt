@@ -1,0 +1,27 @@
+# Golden tier: checked by hand against the encoding in src/nim.rs.
+# Sources of the symbols: opt-in-languages-provenance.txt.
+toHex__pureZstrutils_u2107	pure/strutils.toHex
+encodeUrl__pureZuri_u84	pure/uri.encodeUrl
+copyMem__system_u1724	system.copyMem
+eqdestroy___system_u2624	system.=destroy
+X5BX5Deq___pragmas_u1583	pragmas.[]=
+dollar___systemZdollars_u9	system/dollars.$
+eqeq___OOZdistZchecksumsZsrcZchecksumsZsha1_u1000	../dist/checksums/src/checksums/sha1.==
+GC_getStatistics__system_u7412	system.GC_getStatistics
+pluspercent___system_u785	system.+%
+addInt__stdZprivateZdigitsutils_u187	std/private/digitsutils.addInt
+eqsink___stdZassertions_u27	std/assertions.=sink
+eqwasMoved___stdZexitprocs_u123	std/exitprocs.=wasMoved
+eqdup___system_u2630	system.=dup
+at___ast_u4150	ast.@
+eqtrace___pureZtimes_u4272	pure/times.=trace
+framePtr__system_u2762	system.framePtr
+minuspercent___system_790	system.-%
+eqdestroy___options_2683	options.=destroy
+eqdestroy___stdZassertions_13	std/assertions.=destroy
+cmp__system_1549	system.cmp
+repr__jIXMkVs9aUgCuk4CQ63oMmw	repr
+reprObject__oUb9a0hqZE8qgrd3cWM89cvg	reprObject
+cmp__NAicU5bAGXmkx2NJujGi7g	cmp
+contains__R2s6PEbDP9biCUJnpsKoeYw	contains
+insert__J9bkvsuQNLcr7jeLPdOelGQ	insert

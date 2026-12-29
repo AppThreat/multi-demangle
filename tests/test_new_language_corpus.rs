@@ -1,5 +1,8 @@
 //! Real-toolchain corpus tests for the D, Fortran, Kotlin/Native, and Ada
-//! backends (Plan 07/08).
+//! backends (Plan 07/08), and for the Nim, OCaml, Haskell, and JNI backends.
+//!
+//! The sources of the latter four are listed in
+//! `tests/corpus/opt-in-languages-provenance.txt`.
 //!
 //! The symbols come from `contrib/`: the fixtures there are compiled inside
 //! toolchain images and the resulting `nm` dumps are committed as
@@ -62,20 +65,35 @@ fn load_expectations(path: &Path) -> BTreeMap<String, String> {
 
 /// Renders a corpus symbol the way a consumer of that corpus would.
 ///
-/// Ada and Fortran are explicit-request-only — their manglings are flat
-/// identifier shapes that fit ordinary C symbols just as well, so
-/// auto-detection never claims them — and so are exercised through
+/// Ada, Fortran, Nim, OCaml, Haskell, and JNI are explicit-request-only: their
+/// manglings are flat identifier shapes that fit ordinary C symbols just as
+/// well, so auto-detection never claims them, and so are exercised through
 /// `demangle_as`. The rest go through the real auto-detect pipeline. `None`
 /// when no backend claims the symbol.
 fn render(lang: &str, sym: &str) -> Option<String> {
     match lang {
-        "ada" | "fortran" => demangle_as(lang, sym, DemangleOptions::complete()),
+        "ada" | "fortran" | "nim" | "ocaml" | "haskell" | "jni" => {
+            demangle_as(lang, sym, DemangleOptions::complete())
+        }
         _ => Name::from(sym).demangle(DemangleOptions::complete()),
     }
 }
 
-/// The four new-language corpora, in test order.
-const LANGUAGES: [&str; 4] = ["dlang", "ada", "fortran", "kotlin"];
+/// The new-language corpora, in test order.
+const LANGUAGES: &[&str] = &[
+    "dlang",
+    "ada",
+    "fortran",
+    "kotlin",
+    #[cfg(feature = "nim")]
+    "nim",
+    #[cfg(feature = "ocaml")]
+    "ocaml",
+    #[cfg(feature = "haskell")]
+    "haskell",
+    #[cfg(feature = "jni")]
+    "jni",
+];
 
 fn corpus_dir() -> std::path::PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -97,7 +115,7 @@ fn test_new_language_corpus_tiers() {
     let updating = std::env::var_os("MULTI_DEMANGLE_UPDATE_SNAPSHOTS").is_some();
     let mut failures: Vec<String> = Vec::new();
 
-    for lang in LANGUAGES {
+    for &lang in LANGUAGES {
         let symbols = read_symbols(lang);
         let golden = load_expectations(&corpus_dir().join(format!("{lang}_golden.txt")));
 
