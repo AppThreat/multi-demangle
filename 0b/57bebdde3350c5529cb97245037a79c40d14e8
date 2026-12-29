@@ -1,0 +1,21 @@
+.github/workflows/CI.yml
+  s_00bfb59b6c85a5::t_d8100c007cd495 149-154,181,185-199,227,231-245,269,274,276,278-284,288,311,315-319,321-324,328,384-428,433
+README.md
+  s_00bfb59b6c85a5::t_a12f2c9143e3cc 586-596
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "0b57bebdde3350c5529cb97245037a79c40d14e8",
+  "prompts": {},
+  "sessions": {
+    "s_00bfb59b6c85a5": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "4eef9b03-3525-49a1-9df8-8548843708b3",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Team AppThreat <cloud@appthreat.com>"
+    }
+  }
+}
