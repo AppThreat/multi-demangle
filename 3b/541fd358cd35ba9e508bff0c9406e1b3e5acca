@@ -1,0 +1,77 @@
+Cargo.lock
+  s_00bfb59b6c85a5::t_f33bf307ac30e5 165,167
+Cargo.toml
+  s_00bfb59b6c85a5::t_9cc56460ed418a 70
+README.md
+  s_0683cc2ca4b79a::t_c2a887abc87d96 130-158,414-423,547
+fuzz/Cargo.lock
+  s_0683cc2ca4b79a::t_b35660393a5674 88,90
+fuzz/fuzz_targets/demangle.rs
+  s_00bfb59b6c85a5::t_4478bd8a0ea8d7 39-41
+python/multi_demangle/__init__.pyi
+  s_60ba6a14e23a8e::t_e64f906d572dae 8,21
+python/multi_demangle/multi_demangle.pyi
+  s_60ba6a14e23a8e::t_21308da74ec299 75
+python/tests/test_demangle.py
+  s_00bfb59b6c85a5::t_a75a755196ef0d 7-29
+python/tests/test_structured.py
+  s_00bfb59b6c85a5::t_69bd8ffbe4c53f 81-95
+src/hygiene.rs
+  s_60ba6a14e23a8e::t_c82009af17889d 724-727,729
+src/lib.rs
+  s_0683cc2ca4b79a::t_3568a59f260c0f 87,94,257-259,261-267,328-331,1616,1625-1626,1873-1884
+src/main.rs
+  s_60ba6a14e23a8e::t_51eff968a9a26d 24-25,72-82,334-367,748-750
+src/structured/mod.rs
+  s_00bfb59b6c85a5::t_e64a8b523a8d8e 252-273,275-278,287-296,502-531,534-572,575-589,960-961
+src/structured/msvc.rs
+  s_00bfb59b6c85a5::t_8fa7c490950b79 218-222
+src/type_names.rs
+  s_00bfb59b6c85a5::t_fba11ddd40afc5 1-162
+tests/fixtures/nm_demangled.txt
+  s_00bfb59b6c85a5::t_8acf758c289a85 4
+tests/test_cli.rs
+  s_00bfb59b6c85a5::t_5caef3d81460a6 52-69
+tests/test_cpp.rs
+  s_00bfb59b6c85a5::t_dccf4b924f45bb 79-106
+tests/test_structured.rs
+  s_00bfb59b6c85a5::t_c1eb1a51ed4ff9 275-278,280,287-349
+tests/test_type_names.rs
+  s_00bfb59b6c85a5::t_cd9e5be0d2fc3e 1-203
+vendor/msvc-demangler/PATCH.md
+  s_00bfb59b6c85a5::t_0d6ec84c3ce69e 5,25-38,43
+vendor/msvc-demangler/src/lib.rs
+  s_00bfb59b6c85a5::t_d402191a276e02 486-495,498-504,514-533,535-538,901,906,909,914,922-923,928-929,934-938,944,952,968,974-975,977,988-989,991,998,1004,1009,1017-1018,1020,1372-1376,1452,1525-1526,1566,1573,1580,1622-1625,2417-2419
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "3b541fd358cd35ba9e508bff0c9406e1b3e5acca",
+  "prompts": {},
+  "sessions": {
+    "s_00bfb59b6c85a5": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "4eef9b03-3525-49a1-9df8-8548843708b3",
+        "model": "unknown"
+      },
+      "human_author": "Team AppThreat <cloud@appthreat.com>"
+    },
+    "s_0683cc2ca4b79a": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "a61d5635-5f7b-46af-a08f-0eeeeead3b9e",
+        "model": "unknown"
+      },
+      "human_author": "Team AppThreat <cloud@appthreat.com>"
+    },
+    "s_60ba6a14e23a8e": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "6384f819-3824-4fa1-8327-f4355a75a432",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Team AppThreat <cloud@appthreat.com>"
+    }
+  }
+}
